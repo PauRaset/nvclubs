@@ -134,6 +134,9 @@ const buildResult = (reason, data = {}, parsed = {}, debug = '') => {
     detail: def.detail(data),
     serial: data.serial || parsed.serial || '',
     buyerName: data.buyerName || '',
+    // Plaza de lista de promotores: solo para mostrarlo en pantalla.
+    isList: data.channel === 'list',
+    promoterCode: data.promoterCode || '',
     debug: known ? '' : (debug || reason || 'sin motivo'),
   };
 };
@@ -293,6 +296,8 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
     if (status !== 'result' || !result) return null;
     const tone = TONES[result.tone];
     const isOk = result.tone === 'ok';
+    // Plaza de lista (válida o ya usada): "LISTA · CÓDIGO" y el nombre, en grande.
+    const showList = result.isList && (isOk || result.reason === 'duplicate');
     return (
       <div
         role="alertdialog"
@@ -317,15 +322,27 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
               {result.detail}
             </div>
           )}
+          {showList && (
+            <div style={{ display: 'grid', gap: 10, justifyItems: 'center', maxWidth: 560 }}>
+              <div style={{ fontSize: 'clamp(24px, 8vw, 40px)', fontWeight: 900, lineHeight: 1.1, letterSpacing: '0.02em', padding: '6px 16px', borderRadius: 14, border: '3px solid currentColor', overflowWrap: 'anywhere' }}>
+                LISTA{result.promoterCode ? ` · ${result.promoterCode}` : ''}
+              </div>
+              {result.buyerName && (
+                <div style={{ fontSize: 'clamp(20px, 6vw, 30px)', fontWeight: 800, lineHeight: 1.2, overflowWrap: 'anywhere' }}>
+                  {result.buyerName}
+                </div>
+              )}
+            </div>
+          )}
           {result.debug && (
             <div className="nv-mono" style={{ fontSize: 13, opacity: 0.8 }}>{result.debug}</div>
           )}
         </div>
 
         <div style={{ display: 'grid', gap: 12, width: '100%', maxWidth: 560, margin: '0 auto' }}>
-          {(result.serial || result.buyerName) && (
+          {(result.serial || (result.buyerName && !showList)) && (
             <div style={{ fontSize: 14, opacity: 0.85, textAlign: 'center', lineHeight: 1.4, overflowWrap: 'anywhere' }}>
-              {result.buyerName && <div>{result.buyerName}</div>}
+              {result.buyerName && !showList && <div>{result.buyerName}</div>}
               {result.serial && <div className="nv-mono">{result.serial}</div>}
             </div>
           )}
