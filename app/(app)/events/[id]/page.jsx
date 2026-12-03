@@ -18,6 +18,8 @@ import {
   REJECT_APPROVED_NOTE,
 } from '@/lib/photoAi';
 import { AiVerdict, BlockedPhotoPlaceholder, AiReviewNotice } from '@/components/PhotoAiReview';
+import EventGuestListEditor from '@/components/EventGuestListEditor';
+import PromoterStatsPanel from '@/components/PromoterStatsPanel';
 
 export default function EditEventPage() {
   const { id } = useParams();
@@ -818,6 +820,9 @@ export default function EditEventPage() {
                   </section>
                 </aside>
               </section>
+
+              <EventGuestListEditor eventId={id} event={initial} />
+              <PromoterStatsPanel eventId={id} />
 
               {selectedPhoto && (
                 <div
