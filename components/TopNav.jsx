@@ -42,6 +42,14 @@ function Icon({ name }) {
           <path d="M12 11.5v4" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
         </svg>
       );
+    case "promoters":
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="8" r="3.2" stroke="currentColor" strokeWidth="2" fill="none"/>
+          <path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" fill="none"/>
+          <path d="M16 5.2a3 3 0 0 1 0 5.6M17.5 14.6c1.6.6 2.7 2.1 3 4.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" fill="none"/>
+        </svg>
+      );
     case "missions":
       return (
         <svg {...common}>
@@ -107,6 +115,7 @@ export default function TopNav({ active, clubName, logoSrc = '/logo.png' }) {
     { href: '/dashboard', label: 'Dashboard', key: 'dashboard', desktop: true, mobile: true },
     { href: '/events', label: 'Eventos', key: 'events', desktop: true, mobile: true },
     { href: '/promotions', label: 'Promociones', key: 'promotions', desktop: true, mobile: true },
+    { href: '/promoters', label: 'Promotores', key: 'promoters', desktop: true, mobile: true },
     { href: '/scanner', label: 'Escáner', key: 'scanner', desktop: true, mobile: true },
     { href: '/content', label: 'Contenido', key: 'content', desktop: true, mobile: true },
     { href: '/referrals', label: 'Difusión', key: 'diffusion', desktop: true, mobile: true },
