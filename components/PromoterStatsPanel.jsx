@@ -1,0 +1,174 @@
+'use client';
+
+// Estadísticas de la lista de promotores de un evento: resumen, tabla por
+// promotor y exportación a CSV. Solo se muestra si la lista tiene promotores
+// o datos. Se recarga sola al guardar la lista (EventGuestListEditor) y con
+// el botón "Actualizar" (durante la noche se mira en directo).
+import { useCallback, useEffect, useState } from 'react';
+import DataTable from '@/components/DataTable';
+import { toast } from '@/components/Toast';
+import { GUEST_LIST_SAVED_EVENT } from '@/components/EventGuestListEditor';
+import { getPromoterStats, downloadPromoterStatsCsv } from '@/lib/promotersApi';
+import { describePayoutShort } from '@/lib/promoterUtils';
+import { formatEUR } from '@/lib/price';
+
+const timeFmt = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const pctFmt = (n) => `${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(Number(n) || 0)} %`;
+const intFmt = (n) => (Number(n) || 0).toLocaleString('es-ES');
+const eurOrDash = (n) => (n === null || n === undefined ? '—' : formatEUR(Number(n) || 0));
+
+function Kpi({ label, value, help }) {
+  return (
+    <article className="nv-kpi" style={{ boxShadow: 'none' }}>
+      <div className="nv-kpi-label">{label}</div>
+      <div className="nv-kpi-value" style={{ fontSize: 'clamp(22px, 2.6vw, 30px)' }}>{value}</div>
+      {help && <div className="nv-kpi-help">{help}</div>}
+    </article>
+  );
+}
+
+const COLUMNS = [
+  {
+    key: 'name',
+    label: 'Promotor',
+    align: 'wrap',
+    render: (r) => (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontWeight: 800 }}>{r.name}</span>
+        {r.active === false && <span className="nv-badge nv-badge-neutral" style={{ padding: '3px 8px', fontSize: 11 }}>Inactivo</span>}
+      </span>
+    ),
+  },
+  { key: 'code', label: 'Código', render: (r) => <span className="nv-mono">{r.code}</span> },
+  { key: 'signedUp', label: 'Apuntados', align: 'num', render: (r) => intFmt(r.signedUp) },
+  { key: 'scanned', label: 'Entrados', align: 'num', render: (r) => intFmt(r.scanned) },
+  { key: 'pct', label: '%', align: 'num', render: (r) => pctFmt(r.pct) },
+  { key: 'payoutType', label: 'Modalidad', render: (r) => describePayoutShort(r.payoutType, r.payoutAmount) },
+  {
+    key: 'payoutEUR',
+    label: 'A pagar',
+    align: 'num',
+    render: (r) => <span style={{ fontWeight: 800 }}>{r.payoutType === 'none' ? '—' : eurOrDash(r.payoutEUR)}</span>,
+  },
+];
+
+export default function PromoterStatsPanel({ eventId }) {
+  const [stats, setStats] = useState(null);
+  const [state, setState] = useState('loading'); // loading | ok | error | hidden
+  const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState(null);
+
+  const load = useCallback(async ({ manual = false } = {}) => {
+    if (!eventId) return;
+    if (manual) setRefreshing(true);
+    try {
+      const data = await getPromoterStats(eventId);
+      setStats(data);
+      setUpdatedAt(new Date());
+      setError('');
+      setState('ok');
+    } catch (err) {
+      // Evento que no es de este club (404) o sin permiso (403): no hay nada que enseñar.
+      if (err?.status === 404 || err?.status === 403) {
+        setState('hidden');
+      } else {
+        setError(err?.message || 'No se han podido cargar las estadísticas.');
+        setState('error');
+      }
+      if (manual) toast.error(err?.message || 'No se han podido actualizar las estadísticas.');
+    } finally {
+      if (manual) setRefreshing(false);
+    }
+  }, [eventId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    const onSaved = (e) => {
+      if (!e?.detail?.eventId || String(e.detail.eventId) === String(eventId)) load();
+    };
+    window.addEventListener(GUEST_LIST_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(GUEST_LIST_SAVED_EVENT, onSaved);
+  }, [eventId, load]);
+
+  async function onDownload() {
+    setDownloading(true);
+    try {
+      await downloadPromoterStatsCsv(eventId);
+    } catch (err) {
+      toast.error(err?.message || 'No se ha podido descargar el CSV.');
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  const rows = Array.isArray(stats?.rows) ? stats.rows : [];
+  const list = stats?.totals?.list || {};
+  const general = stats?.totals?.general || {};
+  const hasData = rows.length > 0 || Number(list.signedUp) > 0;
+
+  // Solo si el evento tiene lista con promotores o hay datos
+  if (state === 'loading' || state === 'hidden') return null;
+  if (state === 'ok' && !hasData) return null;
+
+  return (
+    <section className="nv-card" aria-labelledby="promoter-stats-title" style={{ display: 'grid', gap: 18 }}>
+      <div className="nv-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+          <h2 id="promoter-stats-title" className="nv-h3">Resultados por promotor</h2>
+          <p className="nv-small nv-muted" style={{ margin: '6px 0 0' }}>
+            {updatedAt ? `Actualizado a las ${timeFmt.format(updatedAt)}. ` : ''}
+            Los importes son orientativos: los calcula NightVibe con la modalidad de pago de cada promotor.
+          </p>
+        </div>
+        <div className="nv-row" style={{ gap: 8 }}>
+          <button type="button" className="nv-btn nv-btn-ghost" onClick={() => load({ manual: true })} disabled={refreshing}>
+            {refreshing ? 'Actualizando…' : '↻ Actualizar'}
+          </button>
+          <button type="button" className="nv-btn nv-btn-secondary" onClick={onDownload} disabled={downloading || state !== 'ok'}>
+            {downloading ? 'Descargando…' : 'Exportar CSV'}
+          </button>
+        </div>
+      </div>
+
+      {state === 'error' && (
+        <div role="alert" className="nv-notice nv-notice-error">{error}</div>
+      )}
+
+      {state === 'ok' && (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: 12 }}>
+            <Kpi label="Apuntados en lista" value={intFmt(list.signedUp)} />
+            <Kpi label="Han entrado" value={intFmt(list.scanned)} />
+            <Kpi label="% asistencia" value={pctFmt(list.pct)} />
+            <Kpi label="Total a pagar a promotores" value={formatEUR(Number(list.payoutEUR) || 0)} />
+            <Kpi
+              label="Entradas generales"
+              value={`${intFmt(general.scanned)} / ${intFmt(general.issued)}`}
+              help="Escaneadas / emitidas (sin lista)"
+            />
+          </div>
+
+          <DataTable
+            columns={COLUMNS}
+            rows={rows}
+            rowKey={(r) => r.promoterId}
+            caption="Resultados por promotor"
+            empty="Aún no hay promotores en esta lista."
+            footer={{
+              name: 'Total lista',
+              signedUp: intFmt(list.signedUp),
+              scanned: intFmt(list.scanned),
+              pct: pctFmt(list.pct),
+              payoutEUR: formatEUR(Number(list.payoutEUR) || 0),
+            }}
+          />
+        </>
+      )}
+    </section>
+  );
+}
