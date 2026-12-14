@@ -123,6 +123,8 @@ export default function PromoterStatsPanel({ eventId }) {
           <p className="nv-small nv-muted" style={{ margin: '6px 0 0' }}>
             {updatedAt ? `Actualizado a las ${timeFmt.format(updatedAt)}. ` : ''}
             Los importes son orientativos: los calcula NightVibe con la modalidad de pago de cada promotor.
+            {rows.some((r) => r.payoutType === 'percent') &&
+              ' El «% de lo recaudado» se calcula sobre el precio de la lista (sin gastos de gestión) de las personas que han entrado; en listas gratis sale 0 €.'}
           </p>
         </div>
         <div className="nv-row" style={{ gap: 8 }}>
