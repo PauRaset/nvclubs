@@ -59,7 +59,7 @@ export function configToValue(config) {
   return {
     enabled: gl.enabled === true,
     mode,
-    priceEUR: mode === 'reduced' && price > 0 ? String(price).replace('.', ',') : '',
+    priceEUR: mode === 'reduced' && price > 0 ? (Number.isInteger(price) ? String(price) : price.toFixed(2).replace('.', ',')) : '',
     savedMode: mode, // solo lectura: el modo guardado (para modeLocked)
     modeLocked: config?.modeLocked === true, // solo lectura
     closesAt: toLocalInputValue(gl.closesAt),
