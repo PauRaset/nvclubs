@@ -17,10 +17,18 @@ import useUnsavedChangesGuard from '@/lib/useUnsavedChangesGuard';
 import { getGuestListConfig, saveGuestListConfig } from '@/lib/promotersApi';
 import { sanitizeCapacityInput } from '@/lib/eventAccess';
 import { toLocalInputValue, localToISO, formatLocalPreview } from '@/lib/datetimeLocal';
+import { formatEUR, parsePriceInput } from '@/lib/price';
 
 // Mismo criterio que el backend (guestListRoutes.js): sin endAt, el evento
 // termina 12 h después de empezar.
 const DEFAULT_EVENT_DURATION_MS = 12 * 60 * 60 * 1000;
+
+// Precio mínimo de una lista de precio reducido (lo mínimo que cobra Stripe;
+// MIN_LIST_PRICE_CENTS en el backend).
+export const MIN_LIST_PRICE_EUR = 0.5;
+
+export const MODE_LOCKED_TEXT =
+  'Ya hay gente apuntada a esta lista: no se puede cambiar entre gratis y de pago. Puedes cambiar el precio.';
 
 export const GUEST_LIST_SAVED_EVENT = 'nv:guest-list-saved';
 
@@ -46,9 +54,14 @@ export function eventEndDate(event) {
 export function configToValue(config) {
   const gl = config?.guestList || {};
   const list = Array.isArray(config?.promoters) ? config.promoters : [];
+  const mode = gl.mode === 'reduced' ? 'reduced' : 'free';
+  const price = Number(gl.priceEUR);
   return {
     enabled: gl.enabled === true,
-    mode: gl.mode === 'reduced' ? 'reduced' : 'free',
+    mode,
+    priceEUR: mode === 'reduced' && price > 0 ? String(price).replace('.', ',') : '',
+    savedMode: mode, // solo lectura: el modo guardado (para modeLocked)
+    modeLocked: config?.modeLocked === true, // solo lectura
     closesAt: toLocalInputValue(gl.closesAt),
     capacity: String(Number(gl.capacity) || 0),
     perPromoterCapacity: String(Number(gl.perPromoterCapacity) || 0),
@@ -70,7 +83,16 @@ export function configToValue(config) {
 export function validateGuestList(value, { event = null } = {}) {
   const isInt = (s) => /^\d+$/.test(String(s ?? '').trim());
 
-  if (value.mode !== 'free') return 'Las listas con precio reducido todavía no están disponibles. Elige «Gratis».';
+  if (value.mode !== 'free' && value.mode !== 'reduced') return 'Elige el tipo de lista: gratis o precio reducido.';
+  if (value.modeLocked && value.savedMode && value.mode !== value.savedMode) {
+    return 'Ya hay gente apuntada a esta lista: no se puede cambiar entre gratis y de pago.';
+  }
+  if (value.mode === 'reduced') {
+    const price = parsePriceInput(value.priceEUR);
+    if (price === null) return 'Indica el precio de la lista, por ejemplo 8 o 7,50.';
+    if (price < MIN_LIST_PRICE_EUR) return 'El precio de la lista debe ser de al menos 0,50 €.';
+    if (price > 999999) return 'El precio de la lista es demasiado alto.';
+  }
 
   if (String(value.capacity).trim() !== '' && !isInt(value.capacity)) {
     return 'El cupo total debe ser un número entero (0 = sin límite).';
@@ -107,13 +129,17 @@ export function validateGuestList(value, { event = null } = {}) {
  * por defecto, que es lo que hace el backend.
  */
 export function serializeGuestList(value) {
+  const reduced = value.mode === 'reduced';
   return {
     enabled: !!value.enabled,
-    mode: 'free',
+    mode: reduced ? 'reduced' : 'free',
+    // Gratis: siempre 0. Precio reducido: el precio que recibe el club.
+    priceEUR: reduced ? parsePriceInput(value.priceEUR) ?? 0 : 0,
     closesAt: value.closesAt ? localToISO(value.closesAt) : null,
     capacity: intOrZero(value.capacity),
     perPromoterCapacity: intOrZero(value.perPromoterCapacity),
-    consumesEventCapacity: !!value.consumesEventCapacity,
+    // Las plazas de pago siempre cuentan para el aforo.
+    consumesEventCapacity: reduced ? true : !!value.consumesEventCapacity,
     promoters: (value.promoters || [])
       .filter((p) => !p.enabled || String(p.capacity ?? '').trim() !== '')
       .map((p) => ({
@@ -142,6 +168,10 @@ export function GuestListFields({ value, onChange, event = null, disabled = fals
   const defaultCap = intOrZero(value.perPromoterCapacity);
   const end = eventEndDate(event);
   const dim = value.enabled ? 1 : 0.6;
+  const reduced = value.mode === 'reduced';
+  const modeLocked = !!value.modeLocked;
+  // Pasar a precio reducido deja el aforo activado (el backend lo exige).
+  const setMode = (mode) => patch(mode === 'reduced' ? { mode, consumesEventCapacity: true } : { mode });
 
   const columns = [
     {
@@ -207,13 +237,18 @@ export function GuestListFields({ value, onChange, event = null, disabled = fals
       <div style={{ display: 'grid', gap: 18, opacity: dim, transition: 'opacity .14s ease' }}>
         <div>
           <div className="nv-label">Tipo de lista</div>
-          <div role="radiogroup" aria-label="Tipo de lista" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 10 }}>
+          <div
+            role="radiogroup"
+            aria-label="Tipo de lista"
+            aria-describedby={modeLocked ? 'gl-mode-locked' : undefined}
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 10 }}
+          >
             {[
               { v: 'free', label: 'Gratis', help: 'Entran gratis apuntándose con el código de un promotor.' },
-              { v: 'reduced', label: 'Precio reducido', help: 'Pagan un precio especial por estar en lista.', soon: true },
+              { v: 'reduced', label: 'Precio reducido', help: 'Pagan un precio especial por estar en lista, con tarjeta al apuntarse.' },
             ].map((opt) => {
               const checked = value.mode === opt.v;
-              const off = disabled || opt.soon;
+              const off = disabled || modeLocked;
               return (
                 <label
                   key={opt.v}
@@ -226,7 +261,7 @@ export function GuestListFields({ value, onChange, event = null, disabled = fals
                     border: `1px solid ${checked ? 'var(--nv-accent-border)' : 'var(--nv-border-strong)'}`,
                     background: checked ? 'var(--nv-accent-soft)' : 'rgba(255,255,255,0.03)',
                     cursor: off ? 'not-allowed' : 'pointer',
-                    opacity: opt.soon ? 0.6 : 1,
+                    opacity: modeLocked && !checked ? 0.6 : 1,
                     fontSize: 14,
                   }}
                 >
@@ -236,21 +271,52 @@ export function GuestListFields({ value, onChange, event = null, disabled = fals
                     value={opt.v}
                     checked={checked}
                     disabled={off}
-                    onChange={() => patch({ mode: opt.v })}
+                    onChange={() => setMode(opt.v)}
                     style={{ marginTop: 3, accentColor: 'var(--nv-accent)' }}
                   />
                   <span style={{ display: 'grid', gap: 4 }}>
-                    <span className="nv-row" style={{ gap: 8, fontWeight: 800 }}>
-                      {opt.label}
-                      {opt.soon && <span className="nv-badge nv-badge-neutral" style={{ padding: '3px 8px', fontSize: 11 }}>Próximamente</span>}
-                    </span>
+                    <span style={{ fontWeight: 800 }}>{opt.label}</span>
                     <span className="nv-muted" style={{ fontSize: 13, lineHeight: 1.45 }}>{opt.help}</span>
                   </span>
                 </label>
               );
             })}
           </div>
+          {modeLocked && (
+            <div id="gl-mode-locked" className="nv-notice nv-notice-warn" style={{ padding: '10px 14px', fontSize: 13, marginTop: 10 }}>
+              {MODE_LOCKED_TEXT}
+            </div>
+          )}
         </div>
+
+        {reduced && (
+          <div className="nv-field" style={{ maxWidth: 360 }}>
+            <label className="nv-label" htmlFor="gl-price">
+              Precio de la lista (€) <span style={{ color: 'var(--nv-accent)' }}>*</span>
+            </label>
+            <div style={{ position: 'relative' }}>
+              <input
+                id="gl-price"
+                className="nv-input"
+                type="text"
+                inputMode="decimal"
+                value={value.priceEUR}
+                onChange={(e) => patch({ priceEUR: e.target.value.replace(/[^\d.,]/g, '') })}
+                placeholder="8"
+                disabled={disabled}
+                required
+                aria-describedby="gl-price-help"
+                style={{ paddingRight: 40 }}
+              />
+              <span aria-hidden="true" className="nv-muted" style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', fontWeight: 800 }}>
+                €
+              </span>
+            </div>
+            <Help id="gl-price-help">
+              El cliente pagará este precio más los gastos de gestión de NightVibe. Tú recibes el precio completo de la lista. Mínimo 0,50 €.
+            </Help>
+          </div>
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 14 }}>
           <div className="nv-field">
@@ -321,14 +387,15 @@ export function GuestListFields({ value, onChange, event = null, disabled = fals
 
         <div style={{ display: 'grid', gap: 8 }}>
           <Switch
-            checked={value.consumesEventCapacity}
+            checked={reduced ? true : value.consumesEventCapacity}
             onChange={(v) => patch({ consumesEventCapacity: v })}
             label="Las plazas de lista cuentan para el aforo del evento"
-            disabled={disabled}
+            disabled={disabled || reduced}
           />
+          {reduced && <Help>Las plazas de pago siempre cuentan para el aforo del evento.</Help>}
           {eventCapacity > 0 ? (
             <Help>
-              {value.consumesEventCapacity
+              {reduced || value.consumesEventCapacity
                 ? `Cada persona apuntada ocupa una de las ${eventCapacity} plazas del aforo.`
                 : `La lista va aparte: no ocupa plazas del aforo (${eventCapacity}).`}
             </Help>
@@ -418,6 +485,11 @@ export default function EventGuestListEditor({ eventId, event = null }) {
       const msg = err?.status === 403
         ? 'Solo el club que creó este evento puede configurar su lista.'
         : err?.message || 'No se ha podido guardar la lista.';
+      // Alguien se ha apuntado mientras se editaba: bloquea el selector ya.
+      if (err?.code === 'list_mode_locked') {
+        setValue((v) => (v ? { ...v, modeLocked: true } : v));
+        setBaseline((b) => (b ? { ...b, modeLocked: true } : b));
+      }
       setSaveError(msg);
       toast.error(msg);
     } finally {
@@ -441,12 +513,15 @@ export default function EventGuestListEditor({ eventId, event = null }) {
                 {baseline?.enabled ? 'Activa' : 'Desactivada'}
               </span>
             )}
+            {state === 'ok' && baseline?.mode === 'reduced' && (
+              <span className="nv-badge nv-badge-indigo">Precio reducido · {formatEUR(parsePriceInput(baseline.priceEUR) ?? 0)}</span>
+            )}
             {state === 'ok' && baseline?.signedUp > 0 && (
               <span className="nv-badge">{baseline.signedUp} apuntados</span>
             )}
           </div>
           <p className="nv-small nv-muted" style={{ margin: '6px 0 0', maxWidth: 720 }}>
-            La gente se apunta gratis con el código o el enlace de un promotor. Se guarda aparte del formulario del evento.
+            La gente se apunta con el código o el enlace de un promotor, gratis o pagando un precio reducido. Se guarda aparte del formulario del evento.
           </p>
         </div>
         {state === 'ok' && (
