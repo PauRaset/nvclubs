@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { setSession, getToken } from '@/lib/apiClient';
+import { setSession } from '@/lib/apiClient';
 import { API_BASE } from '@/lib/apiBase';
+import { clubSessionState, clearClubSession, readToken, safeNextPath } from '@/lib/session';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -26,10 +27,24 @@ export default function LoginPage() {
   const [rmsg, setRMsg] = useState(null);
   const [rerr, setRErr] = useState(null);
 
-  // Si ya hay token, fuera de /login
+  // ?expired=1 (sesión caducada) y ?next=/ruta (volver allí tras entrar)
+  const [expired, setExpired] = useState(false);
+  const [nextPath, setNextPath] = useState('');
+
+  // Con una sesión de club válida, fuera de /login. Con una caducada o de
+  // otro tipo, se borra aquí (si no, /login y el área privada se mandarían
+  // el uno al otro sin fin).
   useEffect(() => {
-    const t = getToken?.();
-    if (t) router.replace('/dashboard');
+    const qs = new URLSearchParams(window.location.search);
+    const next = safeNextPath(qs.get('next') || '');
+    setExpired(qs.get('expired') === '1');
+    setNextPath(next);
+
+    if (clubSessionState() === 'ok') {
+      router.replace(next || '/dashboard');
+    } else if (readToken()) {
+      clearClubSession();
+    }
   }, [router]);
 
   async function handleLogin(e) {
@@ -47,11 +62,13 @@ export default function LoginPage() {
         throw new Error(data?.message || 'Credenciales inválidas');
       }
 
-      // guardar sesión
+      // guardar sesión (antes se borran todas las claves: algunas páginas leen
+      // 'token' antes que 'nv_token' y un token viejo ganaría al nuevo)
+      clearClubSession();
       setSession(data.token, data.user);
 
-      // redirigir al dashboard
-      router.replace('/dashboard');
+      // volver a la página de next (solo rutas internas) o al dashboard
+      router.replace(nextPath || '/dashboard');
     } catch (err) {
       setLErr(err?.message || 'No se pudo iniciar sesión');
     } finally {
@@ -134,6 +151,11 @@ export default function LoginPage() {
 
           {tab === 'login' && (
             <form onSubmit={handleLogin} style={{ display: 'grid', gap: 14 }}>
+              {expired && !lerr && (
+                <p role="status" aria-live="polite" className="nv-notice nv-notice-warn" style={{ margin: 0 }}>
+                  Tu sesión ha caducado. Vuelve a iniciar sesión.
+                </p>
+              )}
               <div className="nv-field">
                 <label className="nv-label">Email</label>
                 <input className="nv-input" type="email" value={lemail} onChange={e => setLEmail(e.target.value)} placeholder="tu@email.com" autoComplete="email" required />
