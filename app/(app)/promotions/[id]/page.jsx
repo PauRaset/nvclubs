@@ -42,6 +42,14 @@ import {
   describePromotionsError,
 } from '@/lib/promotionsCatalog';
 import useUnsavedChangesGuard from '@/lib/useUnsavedChangesGuard';
+import MinorRewardFields from '@/components/MinorRewardFields';
+import {
+  minorFormFromLevel,
+  minorRewardPayload,
+  minorRewardTemplate,
+  validateMinorRewardForm,
+  isMinorRewardError,
+} from '@/lib/minorRewards';
 import { confirmDialog } from '@/components/Toast';
 import { API_BASE } from '@/lib/apiBase';
 
@@ -145,6 +153,8 @@ function serializeLevelForSave(level, form) {
     status: form.status,
     active: form.status === 'active',
     visibleInApp: typeof level.visibleInApp === 'boolean' ? level.visibleInApp : true,
+    // Premio para menores: { minorReward: {title, description} | null, minorsAllowed }
+    ...minorRewardPayload(form.minorForm),
     version: Number(level.version || 1),
     missions: (form.missions || []).map((mission, idx) => ({
       // _id y missionKey: el progreso de los clientes y sus fotos dependen de ellos.
@@ -679,6 +689,7 @@ export default function PromotionDetailPage() {
   // { [missionId]: mensaje } — misiones que no se pueden guardar tal como están.
   const [missionErrors, setMissionErrors] = useState({});
   const [rewardError, setRewardError] = useState('');
+  const [minorError, setMinorError] = useState('');
   const [titleError, setTitleError] = useState('');
   const [rewardTypes, setRewardTypes] = useState(FALLBACK_REWARD_TYPES);
 
@@ -693,12 +704,13 @@ export default function PromotionDetailPage() {
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState('paused');
   const [missions, setMissions] = useState([]);
+  const [minorForm, setMinorForm] = useState({ title: '', description: '', minorsAllowed: false });
   const [expandedMissionId, setExpandedMissionId] = useState('');
   // Foto del formulario tal como se cargó, para detectar cambios sin guardar.
   const [initialSnapshot, setInitialSnapshot] = useState('');
 
   const comparableMissions = missions.map(({ isNew, ...rest }) => rest);
-  const currentSnapshot = JSON.stringify({ title, rewardForm, description, status, missions: comparableMissions });
+  const currentSnapshot = JSON.stringify({ title, rewardForm, description, status, minorForm, missions: comparableMissions });
   const dirty = Boolean(initialSnapshot) && currentSnapshot !== initialSnapshot;
   const confirmLeave = useUnsavedChangesGuard(dirty);
 
@@ -750,7 +762,10 @@ export default function PromotionDetailPage() {
     const nextDescription = level.description || '';
     const nextStatus = levelStatusValue(level.status);
     const nextMissions = level.missions || [];
+    const nextMinor = minorFormFromLevel(level);
     setTitle(nextTitle);
+    setMinorForm(nextMinor);
+    setMinorError('');
     setRewardForm(nextReward);
     setDescription(nextDescription);
     setStatus(nextStatus);
@@ -760,9 +775,21 @@ export default function PromotionDetailPage() {
     setRewardError('');
     setTitleError('');
     setInitialSnapshot(
-      JSON.stringify({ title: nextTitle, rewardForm: nextReward, description: nextDescription, status: nextStatus, missions: nextMissions })
+      JSON.stringify({
+        title: nextTitle,
+        rewardForm: nextReward,
+        description: nextDescription,
+        status: nextStatus,
+        minorForm: nextMinor,
+        missions: nextMissions,
+      })
     );
   }, [level, rewardTypes]);
+
+  function updateMinorForm(changes) {
+    setMinorForm((prev) => ({ ...prev, ...changes }));
+    setMinorError('');
+  }
 
   function updateRewardForm(changes) {
     setRewardForm((prev) => ({ ...prev, ...changes }));
@@ -864,23 +891,26 @@ export default function PromotionDetailPage() {
     });
     const failingIds = Object.keys(clientErrors);
     const rewardProblem = validateRewardForm(rewardForm);
+    const minorProblem = validateMinorRewardForm(minorForm);
     setTitleError(nextTitleError);
     setRewardError(rewardProblem);
+    setMinorError(minorProblem);
     setMissionErrors(clientErrors);
-    if (nextTitleError || rewardProblem || failingIds.length) {
+    if (nextTitleError || rewardProblem || minorProblem || failingIds.length) {
       if (failingIds.length) setExpandedMissionId(failingIds[0]);
       setSaved(false);
       setNoticeError(true);
       const parts = [];
       if (nextTitleError) parts.push('el nombre');
       if (rewardProblem) parts.push('el premio');
+      if (minorProblem) parts.push('el premio para menores');
       if (failingIds.length === 1) parts.push('una misión');
       if (failingIds.length > 1) parts.push(`${failingIds.length} misiones`);
       setNotice(`No se ha guardado nada: revisa ${parts.join(', ')} (marcado en rojo).`);
       return;
     }
 
-    const sent = serializeLevelForSave(level, { title, rewardForm, description, status, missions });
+    const sent = serializeLevelForSave(level, { title, rewardForm, description, status, minorForm, missions });
 
     try {
       setSaving(true);
@@ -924,7 +954,9 @@ export default function PromotionDetailPage() {
         setExpandedMissionId(ids[0]);
       }
       const code = e?.data?.error || '';
-      if (String(e?.data?.field || '').startsWith('reward.') || /reward/.test(code)) {
+      if (isMinorRewardError(e)) {
+        setMinorError(describePromotionsError(e));
+      } else if (String(e?.data?.field || '').startsWith('reward.') || /reward/.test(code)) {
         setRewardError(describePromotionsError(e));
       }
       if (code === 'level_title_required') setTitleError('Escribe el nombre del nivel.');
@@ -1164,6 +1196,18 @@ export default function PromotionDetailPage() {
                   )}
                 </label>
               </div>
+            </div>
+
+            <div style={{ marginTop: 18 }}>
+              <MinorRewardFields
+                idPrefix={`minor-${level.levelNumber}`}
+                value={minorForm}
+                onChange={updateMinorForm}
+                error={minorError}
+                onUseTemplate={() => updateMinorForm(minorRewardTemplate(level.levelNumber))}
+                inputStyle={inputStyle}
+                textareaStyle={textareaStyle}
+              />
             </div>
           </section>
 

@@ -26,6 +26,13 @@ import {
   describePromotionsError,
 } from '@/lib/promotionsCatalog';
 import useUnsavedChangesGuard from '@/lib/useUnsavedChangesGuard';
+import MinorRewardFields from '@/components/MinorRewardFields';
+import {
+  minorRewardPayload,
+  minorRewardTemplate,
+  validateMinorRewardForm,
+  isMinorRewardError,
+} from '@/lib/minorRewards';
 import { confirmDialog } from '@/components/Toast';
 import { API_BASE } from '@/lib/apiBase';
 
@@ -160,6 +167,9 @@ export default function NewPromotionPage() {
   const [rewardForm, setRewardForm] = useState({ type: 'shot', value: '1', title: '' });
   const [rewardTypes, setRewardTypes] = useState(FALLBACK_REWARD_TYPES);
   const [rewardError, setRewardError] = useState('');
+  // Premio para menores de 18 (opcional)
+  const [minorForm, setMinorForm] = useState({ title: '', description: '', minorsAllowed: false });
+  const [minorError, setMinorError] = useState('');
   const [description, setDescription] = useState('');
   const [difficulty, setDifficulty] = useState('medium');
   const [status, setStatus] = useState('paused');
@@ -174,7 +184,7 @@ export default function NewPromotionPage() {
   const [missionErrors, setMissionErrors] = useState({});
 
   // Cambios sin guardar: cualquier diferencia con el formulario inicial.
-  const snapshot = JSON.stringify({ title, rewardForm, description, difficulty, status, missions });
+  const snapshot = JSON.stringify({ title, rewardForm, minorForm, description, difficulty, status, missions });
   const [initialSnapshot] = useState(snapshot);
   const [created, setCreated] = useState(false);
   const confirmLeave = useUnsavedChangesGuard(!created && snapshot !== initialSnapshot);
@@ -364,12 +374,15 @@ export default function NewPromotionPage() {
     });
     const failingIds = Object.keys(clientErrors);
     const rewardProblem = validateRewardForm(rewardForm);
+    const minorProblem = validateMinorRewardForm(minorForm);
     setRewardError(rewardProblem);
+    setMinorError(minorProblem);
     setMissionErrors(clientErrors);
-    if (rewardProblem || failingIds.length) {
+    if (rewardProblem || minorProblem || failingIds.length) {
       if (failingIds.length) setEditingMissionId(failingIds[0]);
       const parts = [];
       if (rewardProblem) parts.push('el premio');
+      if (minorProblem) parts.push('el premio para menores');
       if (failingIds.length === 1) parts.push('una misión');
       if (failingIds.length > 1) parts.push(`${failingIds.length} misiones`);
       setNotice(`No se ha creado el nivel: revisa ${parts.join(' y ')} (marcado en rojo).`);
@@ -398,6 +411,7 @@ export default function NewPromotionPage() {
         description: description.trim(),
         difficulty,
         reward: rewardFromForm(rewardForm, { description: '', active: true }),
+        ...minorRewardPayload(minorForm),
         status,
         active: status === 'active',
         visibleInApp: true,
@@ -431,6 +445,7 @@ export default function NewPromotionPage() {
       setNotice('Nivel creado.');
       router.push(`/promotions/${nextLevelNumber}`);
     } catch (e) {
+      if (isMinorRewardError(e)) setMinorError(describePromotionsError(e));
       setNotice(`No se ha creado el nivel. ${describePromotionsError(e)}`);
     } finally {
       setSaving(false);
@@ -566,6 +581,22 @@ export default function NewPromotionPage() {
                     )}
                   </label>
                 </div>
+
+                <MinorRewardFields
+                  idPrefix="minor-new"
+                  value={minorForm}
+                  onChange={(changes) => {
+                    setMinorForm((prev) => ({ ...prev, ...changes }));
+                    setMinorError('');
+                  }}
+                  error={minorError}
+                  onUseTemplate={() => {
+                    setMinorForm((prev) => ({ ...prev, ...minorRewardTemplate(1) }));
+                    setMinorError('');
+                  }}
+                  inputStyle={inputStyle}
+                  textareaStyle={textareaStyle}
+                />
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
                   <label style={labelStyle}>
