@@ -555,40 +555,6 @@ export default function PromotionsPage() {
             )}
           </section>
 
-          {draftCount > 0 && (
-            <section
-              role="region"
-              aria-label="Propuestas sin guardar"
-              style={{
-                ...panelStyle,
-                position: 'sticky',
-                top: 12,
-                zIndex: 20,
-                display: 'flex',
-                gap: 12,
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                border: '1px solid rgba(0,229,255,0.30)',
-                background: 'rgba(15,22,41,0.96)',
-              }}
-            >
-              <span style={{ flex: '1 1 320px', color: '#dff9ff', lineHeight: 1.55 }}>
-                <strong>
-                  {draftCount === 1 ? 'Propuesta sin guardar en 1 nivel.' : `Propuestas sin guardar en ${draftCount} niveles.`}
-                </strong>{' '}
-                Revísalas y edítalas abajo: no se guarda nada hasta que pulses «Guardar premios para menores».
-              </span>
-              <span style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <button type="button" className="nv-btn nv-btn-ghost" onClick={discardMinorDrafts} disabled={savingMinor}>
-                  Descartar
-                </button>
-                <button type="button" className="nv-btn nv-btn-primary" onClick={saveMinorDrafts} disabled={savingMinor}>
-                  {savingMinor ? 'Guardando…' : 'Guardar premios para menores'}
-                </button>
-              </span>
-            </section>
-          )}
 
           <section style={listStyle}>
             {loading ? (
@@ -818,6 +784,42 @@ export default function PromotionsPage() {
               })
             )}
           </section>
+
+          {draftCount > 0 && (
+            <section
+              role="region"
+              aria-label="Propuestas sin guardar"
+              style={{
+                ...panelStyle,
+                position: 'sticky',
+                bottom: 16,
+                zIndex: 20,
+                display: 'flex',
+                gap: 12,
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                border: '1px solid rgba(0,229,255,0.30)',
+                background: 'rgba(15,22,41,0.96)',
+                boxShadow: '0 18px 50px rgba(0,0,0,0.45)',
+              }}
+            >
+              <span style={{ flex: '1 1 320px', color: '#dff9ff', lineHeight: 1.55 }}>
+                <strong>
+                  {draftCount === 1 ? 'Propuesta sin guardar en 1 nivel.' : `Propuestas sin guardar en ${draftCount} niveles.`}
+                </strong>{' '}
+                Revísalas y edítalas en cada nivel: no se guarda nada hasta que pulses «Guardar premios para menores».
+              </span>
+              <span style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button type="button" className="nv-btn nv-btn-ghost" onClick={discardMinorDrafts} disabled={savingMinor}>
+                  Descartar
+                </button>
+                <button type="button" className="nv-btn nv-btn-primary" onClick={saveMinorDrafts} disabled={savingMinor}>
+                  {savingMinor ? 'Guardando…' : 'Guardar premios para menores'}
+                </button>
+              </span>
+            </section>
+          )}
         </div>
       </main>
     </RequireClub>
