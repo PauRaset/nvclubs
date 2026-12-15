@@ -1,5 +1,6 @@
 'use client';
 import { parsePriceInput, formatEUR } from '@/lib/price';
+import Switch from '@/components/Switch';
 
 /* ====== Utilidades ====== */
 const normName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -19,7 +20,7 @@ const rowKey = (t, i) => t._key || t.tierId || `idx-${i}`;
 
 /* Fila vacía nueva */
 export function emptyTier(extra = {}) {
-  return { _key: newKey(), name: '', priceEUR: '', quantity: '', active: true, _unlimited: false, ...extra };
+  return { _key: newKey(), name: '', priceEUR: '', quantity: '', active: true, containsAlcohol: false, _unlimited: false, ...extra };
 }
 
 /* Precio más bajo entre las tandas que se venden (o null) */
@@ -73,13 +74,18 @@ export function serializeTiers(tiers) {
       // El backend lee quantity 0 como ilimitado: una tanda a 0 sin la
       // casilla marcada se envía pausada para que no se venda.
       active: t.active !== false && !isZeroLimited(t),
+      // Tramo con alcohol: los menores de 18 no pueden comprarlo.
+      containsAlcohol: t.containsAlcohol === true,
     };
   });
 }
 
-export default function TicketTiersEditor({ value = [], onChange, capacity, mode }) {
+export default function TicketTiersEditor({ value = [], onChange, capacity, mode, minAge }) {
   const tiers = Array.isArray(value) ? value : [];
   const isEdit = mode === 'edit';
+  // Evento +16: el interruptor de alcohol se destaca, porque es lo único que
+  // impide que un menor compre un tramo con consumición alcohólica.
+  const minorsCanBuy = Number(minAge) > 0 && Number(minAge) < 18;
 
   // En creación no hay ventas; en edición, lo vendido/reservado bloquea.
   const lockedOf = (t) => (isEdit ? soldOf(t) + reservedOf(t) : 0);
@@ -151,6 +157,13 @@ export default function TicketTiersEditor({ value = [], onChange, capacity, mode
         Aforo configurado: {anyUnlimited ? 'sin límite' : `${totalQty} entradas`}
         {minPrice !== null && <> · Desde {formatEUR(minPrice)}</>}
       </div>
+
+      {minorsCanBuy && (
+        <div role="note" style={sx.warnBox}>
+          Evento +16: marca «Incluye alcohol» en los tramos con consumición alcohólica.
+          Los demás tramos los podrán comprar los menores de 16 y 17 años.
+        </div>
+      )}
 
       {overCapacity && (
         <div role="status" style={sx.warnBox}>
@@ -265,6 +278,17 @@ export default function TicketTiersEditor({ value = [], onChange, capacity, mode
                 )}
               </div>
 
+              <div style={sx.alcohol(minorsCanBuy, t.containsAlcohol === true)}>
+                <Switch
+                  checked={t.containsAlcohol === true}
+                  onChange={(on) => patch(idx, { containsAlcohol: on })}
+                  label="Incluye alcohol"
+                />
+                <span style={minorsCanBuy ? sx.warnText : sx.helperText}>
+                  Los menores de 18 no podrán comprar este tramo.
+                </span>
+              </div>
+
               {isEdit && hasSales && (
                 <div style={{ ...sx.helperText, flexBasis: '100%' }}>
                   No se puede eliminar una tanda con entradas vendidas. Puedes pausarla para dejar de venderla.
@@ -347,6 +371,17 @@ const sx = {
     fontWeight:800,
   },
   helperText: { opacity:.78, fontSize:12, color:'#94a3b8', margin:0, lineHeight:1.55 },
+  alcohol: (highlight, on) => ({
+    flexBasis:'100%',
+    display:'flex',
+    alignItems:'center',
+    flexWrap:'wrap',
+    gap:'6px 14px',
+    padding: highlight ? '10px 12px' : 0,
+    borderRadius:10,
+    border: highlight ? '1px solid ' + (on ? 'rgba(34,197,94,0.30)' : 'rgba(250,204,21,0.30)') : 0,
+    background: highlight ? (on ? 'rgba(34,197,94,0.06)' : 'rgba(250,204,21,0.06)') : 'transparent',
+  }),
   warnText: { fontSize:12, color:'#fde68a', lineHeight:1.55 },
   actions: { display:'flex', alignItems:'center', gap:6, alignSelf:'center', flexWrap:'wrap' },
   iconBtn: (disabled) => ({
