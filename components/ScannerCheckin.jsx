@@ -123,23 +123,42 @@ const REASONS = {
   unknown:       { tone: 'error', title: 'NO VÁLIDA',        detail: () => '' },
 };
 
+// Edad del titular si es menor de 18 (solo llega con ok:true), o null.
+const minorAgeOf = (data) => {
+  const v = data?.minorAge;
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
 // Construye el resultado a mostrar. `debug` solo se rellena con motivos desconocidos.
 const buildResult = (reason, data = {}, parsed = {}, debug = '') => {
   const known = Object.prototype.hasOwnProperty.call(REASONS, reason);
   const def = known ? REASONS[reason] : REASONS.unknown;
+  // Menores (solo en una entrada válida). Adultos: ambos vacíos, pantalla igual que siempre.
+  const minorAge = reason === 'ok' ? minorAgeOf(data) : null;
+  const ageRestricted = reason === 'ok' && data.ageRestricted === true;
+  const eventMinAge = Number(data.minAge) > 0 ? Number(data.minAge) : null;
   return {
     reason: known ? reason : 'unknown',
-    tone: def.tone,
-    title: def.title,
+    // No llega a la edad mínima del evento: pantalla roja aunque la entrada sea válida.
+    tone: ageRestricted ? 'error' : def.tone,
+    title: ageRestricted ? 'NO PUEDE ENTRAR' : def.title,
     detail: def.detail(data),
     serial: data.serial || parsed.serial || '',
     buyerName: data.buyerName || '',
     // Plaza de lista de promotores: solo para mostrarlo en pantalla.
     isList: data.channel === 'list',
     promoterCode: data.promoterCode || '',
+    minorAge,
+    ageRestricted,
+    eventMinAge,
     debug: known ? '' : (debug || reason || 'sin motivo'),
   };
 };
+
+// Con un menor el portero tiene que mirar el DNI: la pantalla no se cierra sola.
+const needsDoorman = (res) => !!res && (res.minorAge !== null || res.ageRestricted);
 
 const Banner = ({ type='info', children }) => {
   const c = { success:'#22c55e', warn:'#f59e0b', error:'#ef4444', info:'#0ea5e9' }[type];
@@ -180,7 +199,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
     setResult(res);
     setStatusSafe('result');
     setMessage(res.title);
-    navigator.vibrate?.(VIBRATION[res.tone]);
+    navigator.vibrate?.(res.tone === 'ok' && needsDoorman(res) ? VIBRATION.warn : VIBRATION[res.tone]);
   };
 
   useEffect(() => {
@@ -284,9 +303,9 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Entrada válida: vuelve solo a escanear. El resto espera al portero.
+  // Entrada válida: vuelve solo a escanear. El resto (y los menores) espera al portero.
   useEffect(() => {
-    if (result?.tone !== 'ok') return;
+    if (result?.tone !== 'ok' || needsDoorman(result)) return;
     const t = setTimeout(resumeScan, AUTO_RESUME_MS);
     return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -296,6 +315,8 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
     if (status !== 'result' || !result) return null;
     const tone = TONES[result.tone];
     const isOk = result.tone === 'ok';
+    // Se cierra sola (adulto con entrada válida) o espera a «Escanear siguiente».
+    const autoResume = isOk && !needsDoorman(result);
     // Plaza de lista (válida o ya usada): "LISTA · CÓDIGO" y el nombre, en grande.
     const showList = result.isList && (isOk || result.reason === 'duplicate');
     return (
@@ -303,7 +324,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
         role="alertdialog"
         aria-live="assertive"
         aria-label={`${result.title}${result.detail ? `. ${result.detail}` : ''}`}
-        onClick={isOk ? resumeScan : undefined}
+        onClick={autoResume ? resumeScan : undefined}
         style={{
           position: 'fixed', inset: 0, zIndex: 1000,
           background: tone.bg, color: tone.fg,
@@ -320,6 +341,16 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
           {result.detail && (
             <div style={{ fontSize: 'clamp(20px, 6vw, 30px)', fontWeight: isOk ? 900 : 700, lineHeight: 1.2, maxWidth: 560, overflowWrap: 'anywhere' }}>
               {result.detail}
+            </div>
+          )}
+          {result.ageRestricted && (
+            <div role="alert" style={{ background: '#ffffff', color: '#b91c1c', border: '4px solid #7f1d1d', borderRadius: 16, padding: '14px 18px', maxWidth: 560, fontSize: 'clamp(22px, 6.5vw, 34px)', fontWeight: 900, lineHeight: 1.15, overflowWrap: 'anywhere' }}>
+              NO CUMPLE LA EDAD MÍNIMA DEL EVENTO{result.eventMinAge ? ` (+${result.eventMinAge})` : ''} — no puede entrar
+            </div>
+          )}
+          {result.minorAge !== null && (
+            <div style={{ background: '#fde047', color: '#1a1203', border: '4px solid #1a1203', borderRadius: 16, padding: '12px 18px', maxWidth: 560, fontSize: 'clamp(22px, 6.5vw, 34px)', fontWeight: 900, lineHeight: 1.15, overflowWrap: 'anywhere' }}>
+              MENOR · {result.minorAge} años — pide el DNI
             </div>
           )}
           {showList && (
@@ -347,7 +378,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
             </div>
           )}
 
-          {isOk && (
+          {autoResume && (
             <div style={{ height: 4, borderRadius: 999, background: 'rgba(255,255,255,.25)', overflow: 'hidden' }}>
               <div style={{ height: '100%', background: tone.fg, transformOrigin: 'left', animation: `nvsCountdown ${AUTO_RESUME_MS}ms linear forwards` }} />
             </div>
