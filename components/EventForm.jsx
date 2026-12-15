@@ -22,6 +22,8 @@ import {
   initialCapacityInput,
   sanitizeCapacityInput,
   describeEventSaveError,
+  EVENT_MIN_AGE_OPTIONS,
+  initialMinAge,
 } from '@/lib/eventAccess';
 
 /* --- Recorte simple: centra y reescala a 800x450 --- */
@@ -130,7 +132,6 @@ function ownerIdFrom(createdBy) {
 
 /* Utilidades pequeñas */
 const uniq = (arr) => Array.from(new Set(arr));
-const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
 function formatSummaryDate(v) {
   if (!v) return 'Pendiente';
@@ -183,7 +184,8 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
   const [genreQuery, setGenreQuery] = useState('');
   const [otherCats, setOtherCats] = useState(''); // extra por comas
   const [dressCode, setDressCode] = useState(initial?.dressCode || '');
-  const [age, setAge] = useState(initial?.age ?? '');
+  // Edad mínima (minAge: 16 | 18 | 21; sin valor = 18)
+  const [minAge, setMinAge] = useState(() => initialMinAge(initial));
   const [price, setPrice] = useState(initial?.price ?? '');
 
   // Tipo de acceso y aforo (0 / vacío = sin límite)
@@ -302,7 +304,6 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
 
     // Normaliza números (parsePriceInput: ver lib/price.js)
     const priceNum = parsePriceInput(price);
-    const ageNum = age === '' ? null : clamp(Math.round(Number(age)), 0, 99);
 
     const fail = (message) => {
       setSaving(false);
@@ -345,7 +346,9 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
       postalCode: postalCode?.trim() || '',
       categories: mergedCategories(),
       dressCode: dressCode?.trim() || '',
-      age: ageNum,
+      minAge,
+      // `age` es el texto informativo antiguo: se iguala a minAge para que no se contradigan.
+      age: minAge,
       accessType,
       // Gratis: precio 0 explícito. Pago: el precio indicado.
       price: accessType === 'paid' ? priceNum : 0,
@@ -811,6 +814,7 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
               onChange={setTiers}
               capacity={capacity === '' ? null : Number(capacity)}
               mode={mode}
+              minAge={minAge}
             />
           </div>
         )}
@@ -820,17 +824,31 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
         <div style={{ ...sx.grid3, marginTop: 14 }}>
           <label style={sx.label}>
             Edad mínima
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={age}
-              onChange={e=>setAge(e.target.value)}
-              placeholder="18"
+            <select
+              value={minAge}
+              onChange={e => setMinAge(Number(e.target.value))}
+              aria-describedby="event-min-age-help"
               style={sx.input}
-            />
+            >
+              {EVENT_MIN_AGE_OPTIONS.map((n) => (
+                <option key={n} value={n}>+{n}</option>
+              ))}
+            </select>
+            <span id="event-min-age-help" style={sx.helperText}>
+              Los usuarios que no tengan esta edad el día del evento no podrán comprar ni apuntarse.
+            </span>
           </label>
         </div>
+        {minAge < 18 && (
+          <div role="note" style={sx.warnNotice}>
+            Evento +16: los menores de 18 podrán comprar entradas.
+            {accessType === 'paid' && useTiers
+              ? ' Marca «Incluye alcohol» en los tramos con consumición alcohólica para que no puedan comprarlos.'
+              : accessType === 'paid'
+                ? ' Si la entrada incluye consumición con alcohol, usa «Varios tipos de entrada o tandas» y marca «Incluye alcohol» en ese tramo.'
+                : ''}
+          </div>
+        )}
       </section>
 
       {/* Card: Imagen */}
@@ -1060,6 +1078,16 @@ const sx = {
     background: 'rgba(0,229,255,0.06)',
     border: '1px solid rgba(0,229,255,0.16)',
     color: '#cbd5e1',
+    padding: 12,
+    borderRadius: 10,
+    fontSize: 13,
+    lineHeight: 1.55,
+  },
+  warnNotice: {
+    marginTop: 12,
+    background: 'rgba(250,204,21,0.06)',
+    border: '1px solid rgba(250,204,21,0.30)',
+    color: '#fde68a',
     padding: 12,
     borderRadius: 10,
     fontSize: 13,
