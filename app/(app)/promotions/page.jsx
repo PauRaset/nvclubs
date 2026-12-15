@@ -14,6 +14,16 @@ import {
   describePromotionsError,
 } from '@/lib/promotionsCatalog';
 import { API_BASE } from '@/lib/apiBase';
+import MinorRewardFields from '@/components/MinorRewardFields';
+import useUnsavedChangesGuard from '@/lib/useUnsavedChangesGuard';
+import {
+  MINORS_NO_REWARD_TEXT,
+  minorFormFromLevel,
+  minorRewardStatus,
+  minorRewardPayload,
+  minorRewardTemplate,
+  validateMinorRewardForm,
+} from '@/lib/minorRewards';
 
 
 function getAuthHeaders() {
@@ -103,6 +113,13 @@ export default function PromotionsPage() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [deletingLevelNumber, setDeletingLevelNumber] = useState('');
+  // Propuestas de premio para menores sin guardar: { [levelNumber]: { title, description, minorsAllowed } }
+  const [minorDrafts, setMinorDrafts] = useState({});
+  const [minorDraftErrors, setMinorDraftErrors] = useState({});
+  const [savingMinor, setSavingMinor] = useState(false);
+  const draftCount = Object.keys(minorDrafts).length;
+  // Avisa al salir (enlaces del portal o cerrar la pestaña) con propuestas sin guardar.
+  useUnsavedChangesGuard(draftCount > 0);
 
   useEffect(() => {
     let cancelled = false;
@@ -216,6 +233,13 @@ export default function PromotionsPage() {
       });
 
       setLevels(assertLevelsSaved(data, nextLevels));
+      // Su propuesta de premio para menores (si la había) ya no tiene nivel.
+      setMinorDrafts((prev) => {
+        if (!prev[levelNumber]) return prev;
+        const next = { ...prev };
+        delete next[levelNumber];
+        return next;
+      });
       setNotice('Nivel eliminado correctamente.');
     } catch (e) {
       const criteriaError = parsePhotoCriteriaError(e);
@@ -228,7 +252,105 @@ export default function PromotionsPage() {
     }
   }
 
-  
+  // Niveles sin premio para menores (ni premio normal apto): los que rellena la plantilla.
+  const levelsWithoutMinorReward = levels.filter((level) => minorRewardStatus(minorFormFromLevel(level)) === 'none');
+
+  function fillMinorTemplate() {
+    const targets = levelsWithoutMinorReward.filter((level) => !minorDrafts[level.levelNumber]);
+    if (!targets.length) {
+      setNotice(
+        draftCount
+          ? 'Ya hay propuestas en todos los niveles sin premio para menores. Revísalas y pulsa «Guardar premios para menores».'
+          : 'Todos los niveles tienen ya premio para menores o un premio normal apto para menores.'
+      );
+      return;
+    }
+    setMinorDrafts((prev) => {
+      const next = { ...prev };
+      for (const level of targets) {
+        next[level.levelNumber] = { ...minorRewardTemplate(level.levelNumber), minorsAllowed: false };
+      }
+      return next;
+    });
+    setNotice('');
+  }
+
+  function updateMinorDraft(levelNumber, changes) {
+    setMinorDrafts((prev) => ({ ...prev, [levelNumber]: { ...prev[levelNumber], ...changes } }));
+    setMinorDraftErrors((prev) => {
+      if (!prev[levelNumber]) return prev;
+      const next = { ...prev };
+      delete next[levelNumber];
+      return next;
+    });
+  }
+
+  async function discardMinorDrafts() {
+    const ok = await confirmDialog({
+      title: '¿Descartar las propuestas?',
+      message: 'Se quitarán las propuestas de premio para menores que no has guardado.',
+      confirmText: 'Descartar',
+      danger: true,
+    });
+    if (!ok) return;
+    setMinorDrafts({});
+    setMinorDraftErrors({});
+  }
+
+  async function saveMinorDrafts() {
+    if (!clubId || savingMinor) return;
+    const entries = Object.entries(minorDrafts);
+    const clientErrors = {};
+    for (const [levelNumber, form] of entries) {
+      const problem = validateMinorRewardForm(form);
+      if (problem) clientErrors[levelNumber] = problem;
+    }
+    setMinorDraftErrors(clientErrors);
+    if (Object.keys(clientErrors).length) {
+      setNotice('No se ha guardado nada: revisa los premios para menores marcados en rojo.');
+      return;
+    }
+
+    setSavingMinor(true);
+    setNotice('Guardando premios para menores…');
+    const failed = {};
+    const savedLevels = [];
+    // Nivel a nivel y solo estos dos campos: el backend conserva el resto del nivel.
+    for (const [levelNumber, form] of entries) {
+      try {
+        const data = await apiJson(`${API_BASE}/api/promotions/clubs/${clubId}/levels/${levelNumber}`, {
+          method: 'PUT',
+          body: JSON.stringify({ level: { levelNumber: Number(levelNumber), ...minorRewardPayload(form) } }),
+        });
+        if (!data?.ok || !data?.level) throw new Error('El servidor no ha confirmado el guardado.');
+        savedLevels.push(data.level);
+      } catch (e) {
+        failed[levelNumber] = describePromotionsError(e);
+      }
+    }
+
+    if (savedLevels.length) {
+      setLevels((prev) =>
+        prev.map((level) => savedLevels.find((l) => Number(l.levelNumber) === Number(level.levelNumber)) || level)
+      );
+    }
+    setMinorDrafts((prev) => {
+      const next = {};
+      for (const key of Object.keys(failed)) if (prev[key]) next[key] = prev[key];
+      return next;
+    });
+    setMinorDraftErrors(failed);
+    const failedCount = Object.keys(failed).length;
+    setNotice(
+      failedCount
+        ? `Guardados ${savedLevels.length} de ${entries.length}. ${failedCount === 1 ? 'Un nivel no se ha guardado' : `${failedCount} niveles no se han guardado`}: revisa los marcados en rojo.`
+        : savedLevels.length === 1
+          ? 'Premio para menores guardado.'
+          : `Premios para menores guardados en ${savedLevels.length} niveles.`
+    );
+    setSavingMinor(false);
+  }
+
   const totalMissions = levels.reduce((acc, level) => acc + (Array.isArray(level.missions) ? level.missions.length : 0), 0);
   const activeLevels = levels.filter((level) => level.status === 'active').length;
   const photoMissions = levels.reduce(
@@ -353,7 +475,14 @@ export default function PromotionsPage() {
               </p>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+              <a
+                href="/promotions/redemptions"
+                className="nv-btn nv-btn-ghost"
+                style={{ minHeight: 48, textDecoration: 'none' }}
+              >
+                Canjes
+              </a>
               <a href="/promotions/new" style={primaryBtn}>
                 + Crear nivel
               </a>
@@ -404,8 +533,62 @@ export default function PromotionsPage() {
                   Cada tarjeta es un nivel. Desde aquí puedes revisar el premio, la dificultad y las misiones antes de editarlo.
                 </div>
               </div>
+              {!loading && levels.length > 0 && (
+                <button
+                  type="button"
+                  className="nv-btn nv-btn-ghost"
+                  onClick={fillMinorTemplate}
+                  disabled={savingMinor}
+                  title="Propone premios sin alcohol en los niveles que no tienen premio para menores"
+                >
+                  Rellenar con plantilla para menores
+                </button>
+              )}
             </div>
+            {!loading && levelsWithoutMinorReward.length > 0 && draftCount === 0 && (
+              <p className="nv-notice nv-notice-warn" style={{ margin: '14px 0 0' }}>
+                {levelsWithoutMinorReward.length === 1
+                  ? '1 nivel no tiene premio para menores de 18.'
+                  : `${levelsWithoutMinorReward.length} niveles no tienen premio para menores de 18.`}{' '}
+                {MINORS_NO_REWARD_TEXT} «Rellenar con plantilla para menores» propone uno sin alcohol que puedes editar.
+              </p>
+            )}
           </section>
+
+          {draftCount > 0 && (
+            <section
+              role="region"
+              aria-label="Propuestas sin guardar"
+              style={{
+                ...panelStyle,
+                position: 'sticky',
+                top: 12,
+                zIndex: 20,
+                display: 'flex',
+                gap: 12,
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                border: '1px solid rgba(0,229,255,0.30)',
+                background: 'rgba(15,22,41,0.96)',
+              }}
+            >
+              <span style={{ flex: '1 1 320px', color: '#dff9ff', lineHeight: 1.55 }}>
+                <strong>
+                  {draftCount === 1 ? 'Propuesta sin guardar en 1 nivel.' : `Propuestas sin guardar en ${draftCount} niveles.`}
+                </strong>{' '}
+                Revísalas y edítalas abajo: no se guarda nada hasta que pulses «Guardar premios para menores».
+              </span>
+              <span style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button type="button" className="nv-btn nv-btn-ghost" onClick={discardMinorDrafts} disabled={savingMinor}>
+                  Descartar
+                </button>
+                <button type="button" className="nv-btn nv-btn-primary" onClick={saveMinorDrafts} disabled={savingMinor}>
+                  {savingMinor ? 'Guardando…' : 'Guardar premios para menores'}
+                </button>
+              </span>
+            </section>
+          )}
 
           <section style={listStyle}>
             {loading ? (
@@ -494,6 +677,42 @@ export default function PromotionsPage() {
                       <div style={{ marginTop: 8, color: '#94a3b8', fontSize: 13.5, lineHeight: 1.55 }}>
                         Nivel {level.levelNumber}
                       </div>
+
+                      {minorDrafts[level.levelNumber] ? (
+                        <div style={{ marginTop: 14 }}>
+                          <MinorRewardFields
+                            idPrefix={`minor-draft-${level.levelNumber}`}
+                            value={minorDrafts[level.levelNumber]}
+                            onChange={(changes) => updateMinorDraft(level.levelNumber, changes)}
+                            error={minorDraftErrors[level.levelNumber] || ''}
+                            draft
+                          />
+                        </div>
+                      ) : (
+                        (() => {
+                          const minor = minorFormFromLevel(level);
+                          const minorStatus = minorRewardStatus(minor);
+                          if (minorStatus === 'minor') {
+                            return (
+                              <div style={{ marginTop: 10, color: '#cbd5e1', fontSize: 14, lineHeight: 1.6 }}>
+                                Menores de 18: <strong>{minor.title}</strong>
+                              </div>
+                            );
+                          }
+                          if (minorStatus === 'standard') {
+                            return (
+                              <div style={{ marginTop: 10, color: '#cbd5e1', fontSize: 14, lineHeight: 1.6 }}>
+                                Menores de 18: <strong>reciben el premio normal</strong>
+                              </div>
+                            );
+                          }
+                          return (
+                            <p className="nv-notice nv-notice-warn" style={{ margin: '10px 0 0', padding: '10px 12px', fontSize: 13.5 }}>
+                              {MINORS_NO_REWARD_TEXT}
+                            </p>
+                          );
+                        })()
+                      )}
 
                       <div
                         style={{
