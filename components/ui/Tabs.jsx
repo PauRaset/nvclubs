@@ -1,12 +1,63 @@
 'use client';
-// Pestañas: la activa con subrayado cian. Con flechas ←/→ se cambia de pestaña.
+// Pestañas: la activa con subrayado cian. Dos formas:
+//
+// 1) Estado local (botones; con flechas ←/→ se cambia de pestaña):
 //   <Tabs
 //     items={[{ value: 'pending', label: 'Pendientes', count: 4 }, { value: 'approved', label: 'Aprobadas' }]}
 //     value={tab}
 //     onChange={setTab}
 //     label="Estado de las fotos"
 //   />
+//
+// 2) Rutas (enlaces: funcionan con «atrás» y se pueden compartir). Activa la de
+//    `value`; en móvil se desplazan en horizontal y la activa se mantiene a la vista.
+//   <Tabs
+//     label="Secciones del evento"
+//     value="resumen"
+//     items={[{ value: 'resumen', label: 'Resumen', href: `/events/${id}` }, …]}
+//   />
+import { useEffect, useRef } from 'react';
+import Link from 'next/link';
+
+function Count({ value }) {
+  if (value === undefined || value === null) return null;
+  return <span className="nv-tab-count">{value}</span>;
+}
+
+function LinkTabs({ items, value, label }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current?.querySelector('[aria-current="page"]');
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [value]);
+  return (
+    <nav ref={ref} aria-label={label} className="nv-tabs">
+      {items.map((it) => {
+        const active = it.value === value;
+        return (
+          <Link
+            key={it.value}
+            href={it.href}
+            className={`nv-tab${active ? ' is-active' : ''}`}
+            aria-current={active ? 'page' : undefined}
+            scroll={false}
+          >
+            {it.label}
+            <Count value={it.count} />
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 export default function Tabs({ items = [], value, onChange, label }) {
+  if (items.length && items.every((it) => it.href)) {
+    return <LinkTabs items={items} value={value} label={label} />;
+  }
+
   const onKey = (e, idx) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
@@ -31,7 +82,7 @@ export default function Tabs({ items = [], value, onChange, label }) {
             onKeyDown={(e) => onKey(e, idx)}
           >
             {it.label}
-            {it.count !== undefined && it.count !== null && <span className="nv-tab-count">{it.count}</span>}
+            <Count value={it.count} />
           </button>
         );
       })}
