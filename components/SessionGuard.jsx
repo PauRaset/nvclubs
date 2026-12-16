@@ -1,7 +1,6 @@
 'use client';
 
-// Protección del área privada (montado en app/(app)/layout.jsx y
-// app/profile/layout.jsx):
+// Protección del área privada (montado en app/(app)/layout.jsx):
 //   - RequireClub: sin sesión de club válida, al login.
 //   - Interceptor de fetch: cualquier petición con sesión no válida, al login.
 //   - Caducidad del JWT: al llegar su exp, o al volver a la pestaña con el

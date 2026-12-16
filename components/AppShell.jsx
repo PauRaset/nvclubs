@@ -26,9 +26,8 @@ const GROWTH = [
   { href: '/referrals', label: 'Compartidos', icon: 'share' },
 ];
 const SETTINGS = { href: '/settings', label: 'Club y ajustes', icon: 'settings' };
-const PROFILE = { href: '/profile', label: 'Perfil', icon: 'profile' };
 // Lo que en móvil va dentro de «Más».
-const MORE = [...GROWTH, SETTINGS, PROFILE];
+const MORE = [...GROWTH, SETTINGS];
 
 const isActive = (pathname, href) => pathname === href || pathname.startsWith(`${href}/`);
 
