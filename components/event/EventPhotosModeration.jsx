@@ -1,14 +1,20 @@
 'use client';
-// Pestaña Fotos de la ficha del evento: moderación de las fotos de los asistentes.
+// Moderación de las fotos de los asistentes. La usan la pestaña Fotos de la
+// ficha (un evento: `id`) y /content (varios: `events` = [{ id, title }]).
 // - Se cargan las tres listas (pendientes, aprobadas, rechazadas) a la vez para
 //   mostrar los contadores en las pestañas.
 // - «Aprobar» y «Rechazar» en cada foto (un toque) y en el visor.
+// - En el móvil, modo «una a una»: foto grande, misión, veredicto de la IA y
+//   dos botones grandes; al decidir pasa sola a la siguiente.
 // - Tras aprobar/rechazar/eliminar se mueve o quita SOLO esa foto (la respuesta
 //   del backend trae la foto actualizada); no se vuelven a pedir todas.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// - Las imágenes se piden con el token del club (AuthedPhoto) y la decisión
+//   lleva la misión de la foto (photoDecisionBody), como hacía /content.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmDialog, toast } from '@/components/Toast';
 import { API_BASE } from '@/lib/apiBase';
 import { apiJson } from '@/components/event/apiJson';
+import AuthedPhoto from '@/components/event/AuthedPhoto';
 import {
   AI_STATUS,
   getAiStatus,
@@ -22,12 +28,14 @@ import {
   AI_REVIEW_NOTICE,
   REJECT_APPROVED_NOTE,
 } from '@/lib/photoAi';
-import { AiVerdict, BlockedPhotoPlaceholder, AiReviewNotice } from '@/components/PhotoAiReview';
-import { Button, Card, EmptyState, ErrorState, Skeleton, Tabs } from '@/components/ui';
+import { getPhotoMissionTitle, getPhotoMissionDescription, missionProgressLabel, photoDecisionBody } from '@/lib/photoMission';
+import { AiVerdict, BlockedPhotoPlaceholder } from '@/components/PhotoAiReview';
+import { Button, Card, EmptyState, ErrorState, Segmented, Skeleton, Tabs } from '@/components/ui';
 
 const STATUSES = ['pending', 'approved', 'rejected'];
 const TAB_LABEL = { pending: 'Pendientes', approved: 'Aprobadas', rejected: 'Rechazadas' };
 const EMPTY = { pending: [], approved: [], rejected: [] };
+const MOBILE_QUERY = '(max-width: 899px)';
 
 /** Veredicto de la IA en una línea (el texto completo, en el title y en el visor). */
 function aiLine(photo) {
@@ -41,6 +49,43 @@ function aiLine(photo) {
 }
 
 const fmtDate = (v) => (v ? new Date(v).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+const who = (p) => `@${p?.byUsername || 'usuario'}`;
+
+function useIsMobile() {
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_QUERY);
+    const on = () => setMobile(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return mobile;
+}
+
+/** Icono ⓘ que despliega cómo decide la IA (sustituye al párrafo largo). */
+export function AiInfo() {
+  return (
+    <details className="nv-info">
+      <summary aria-label="Cómo revisa las fotos la IA" title="Cómo revisa las fotos la IA">
+        <span aria-hidden="true">i</span>
+      </summary>
+      <div className="nv-info-pop" role="note">{AI_REVIEW_NOTICE}</div>
+    </details>
+  );
+}
+
+function MissionInfo({ photo, full }) {
+  const progress = missionProgressLabel(photo);
+  return (
+    <div className="nv-photo-mission">
+      <span className="nv-photo-mission-label">Misión</span>
+      <strong>{getPhotoMissionTitle(photo)}</strong>
+      {full && <span className="nv-small nv-muted">{getPhotoMissionDescription(photo)}</span>}
+      {progress && <span className="nv-small nv-muted">{progress}</span>}
+    </div>
+  );
+}
 
 function DecisionButtons({ photo, busy, onApprove, onReject, size }) {
   if (isAiBlocked(photo)) return <p className="nv-small nv-muted" style={{ margin: 0 }}>Bloqueada por la IA: no hay nada que decidir.</p>;
@@ -53,7 +98,7 @@ function DecisionButtons({ photo, busy, onApprove, onReject, size }) {
         size={size === 'lg' ? undefined : 'sm'}
         disabled={approved || busy}
         onClick={() => onApprove(photo)}
-        aria-label={approved ? 'Ya está aprobada' : `Aprobar la foto de @${photo.byUsername || 'usuario'}`}
+        aria-label={approved ? 'Ya está aprobada' : `Aprobar la foto de ${who(photo)}`}
       >
         {approved ? 'Aprobada' : 'Aprobar'}
       </Button>
@@ -62,7 +107,7 @@ function DecisionButtons({ photo, busy, onApprove, onReject, size }) {
         size={size === 'lg' ? undefined : 'sm'}
         disabled={rejected || busy}
         onClick={() => onReject(photo)}
-        aria-label={rejected ? 'Ya está rechazada' : `Rechazar la foto de @${photo.byUsername || 'usuario'}`}
+        aria-label={rejected ? 'Ya está rechazada' : `Rechazar la foto de ${who(photo)}`}
       >
         {rejected ? 'Rechazada' : 'Rechazar'}
       </Button>
@@ -70,7 +115,7 @@ function DecisionButtons({ photo, busy, onApprove, onReject, size }) {
   );
 }
 
-function PhotoViewer({ photo, busy, note, setNote, onClose, onApprove, onReject, onDelete }) {
+function PhotoViewer({ photo, busy, note, setNote, showEvent, onClose, onApprove, onReject, onDelete }) {
   const closeRef = useRef(null);
   useEffect(() => {
     const prev = document.activeElement;
@@ -89,19 +134,12 @@ function PhotoViewer({ photo, busy, note, setNote, onClose, onApprove, onReject,
   const blocked = isAiBlocked(photo);
   return (
     <div className="nv-viewer-overlay" onClick={onClose}>
-      <div
-        className="nv-viewer"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="nv-viewer-title"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="nv-viewer" role="dialog" aria-modal="true" aria-labelledby="nv-viewer-title" onClick={(e) => e.stopPropagation()}>
         <div className="nv-viewer-media">
           {blocked ? (
             <BlockedPhotoPlaceholder style={{ minHeight: 280, width: '100%' }} />
           ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={photo.url} alt={`Foto de @${photo.byUsername || 'usuario'}`} />
+            <AuthedPhoto photo={photo} alt={`Foto de ${who(photo)}`} />
           )}
           <button ref={closeRef} type="button" className="nv-icon-btn nv-viewer-close" onClick={onClose} aria-label="Cerrar visor">
             <span aria-hidden="true">✕</span>
@@ -109,11 +147,13 @@ function PhotoViewer({ photo, busy, note, setNote, onClose, onApprove, onReject,
         </div>
         <div className="nv-viewer-panel">
           <div>
-            <h2 id="nv-viewer-title" className="nv-card-title" style={{ margin: 0 }}>@{photo.byUsername || 'usuario'}</h2>
+            <h2 id="nv-viewer-title" className="nv-card-title" style={{ margin: 0 }}>{who(photo)}</h2>
             <p className="nv-small nv-muted" style={{ margin: '4px 0 0' }}>
+              {showEvent && photo.eventTitle ? `${photo.eventTitle} · ` : ''}
               {photoStatusLabel(photo)}{photo.uploadedAt ? ` · ${fmtDate(photo.uploadedAt)}` : ''}
             </p>
           </div>
+          <MissionInfo photo={photo} full />
           <AiVerdict photo={photo} size="lg" />
           {photo.validationResult === 'ai_not_matched' && (
             <p className="nv-small nv-muted" style={{ margin: 0 }}>
@@ -137,7 +177,53 @@ function PhotoViewer({ photo, busy, note, setNote, onClose, onApprove, onReject,
   );
 }
 
-export default function EventPhotosModeration({ id }) {
+/** Móvil: una foto cada vez. Al decidir, la foto sale de la lista y aparece la siguiente. */
+function OneByOne({ photos, index, setIndex, busy, showEvent, onOpen, onApprove, onReject }) {
+  const i = Math.min(index, photos.length - 1);
+  const photo = photos[i];
+  const blocked = isAiBlocked(photo);
+  const approved = photo.status === 'approved';
+  const rejected = photo.status === 'rejected';
+  return (
+    <section className="nv-one" aria-label="Revisar una a una">
+      <div className="nv-one-head">
+        <span className="nv-one-count" aria-live="polite">{i + 1} de {photos.length}</span>
+        <div className="nv-one-nav">
+          <button type="button" className="nv-link-btn" onClick={() => setIndex(i - 1)} disabled={i === 0}>‹ Anterior</button>
+          <button type="button" className="nv-link-btn" onClick={() => setIndex(i + 1)} disabled={i >= photos.length - 1}>Saltar ›</button>
+        </div>
+      </div>
+      <button type="button" className="nv-one-media" onClick={() => onOpen(photo)} aria-label={`Ver en grande la foto de ${who(photo)}`}>
+        {blocked ? <BlockedPhotoPlaceholder style={{ height: '100%' }} /> : <AuthedPhoto key={photo.photoId} photo={photo} alt="" />}
+      </button>
+      <div className="nv-one-info">
+        <div className="nv-photo-user">{who(photo)}{showEvent && photo.eventTitle ? <span className="nv-muted"> · {photo.eventTitle}</span> : null}</div>
+        <MissionInfo photo={photo} />
+        <AiVerdict photo={photo} />
+      </div>
+      {blocked ? (
+        <p className="nv-small nv-muted" style={{ margin: 0 }}>Bloqueada por la IA: no hay nada que decidir.</p>
+      ) : (
+        <div className="nv-one-actions">
+          <button type="button" className="nv-one-btn is-reject" disabled={rejected || busy} onClick={() => onReject(photo)} aria-label={`Rechazar la foto de ${who(photo)}`}>
+            {rejected ? 'Rechazada' : 'Rechazar'}
+          </button>
+          <button type="button" className="nv-one-btn is-approve" disabled={approved || busy} onClick={() => onApprove(photo)} aria-label={`Aprobar la foto de ${who(photo)}`}>
+            {approved ? 'Aprobada' : 'Aprobar'}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function EventPhotosModeration({ id, events, title = 'Validación de fotos', subtitle }) {
+  // Un evento (ficha) o varios (/content). Las fotos llevan su eventId.
+  const sources = useMemo(() => (events ? events : id ? [{ id, title: '' }] : []), [events, id]);
+  const multi = Boolean(events);
+  const sourcesKey = sources.map((s) => s.id).join(',');
+  const isMobile = useIsMobile();
+
   const [tab, setTab] = useState('pending');
   const [lists, setLists] = useState(EMPTY);
   const [status, setStatus] = useState('loading'); // loading | ok | error
@@ -147,26 +233,45 @@ export default function EventPhotosModeration({ id }) {
   const [note, setNote] = useState('');
   const [onlyNeedsReview, setOnlyNeedsReview] = useState(false);
   const [onlyAiApproved, setOnlyAiApproved] = useState(false);
+  const [mode, setMode] = useState('one'); // móvil: one | grid
+  const [oneIndex, setOneIndex] = useState(0);
 
   const load = useCallback(async () => {
-    if (!id) return;
     setStatus('loading');
     setError('');
     try {
-      const results = await Promise.all(
-        STATUSES.map((s) => apiJson(`${API_BASE}/api/events/${id}/photos/moderation?status=${s}`)),
+      const perStatus = await Promise.all(
+        STATUSES.map(async (s) => {
+          const perEvent = await Promise.all(
+            sources.map(async (src) => {
+              try {
+                const data = await apiJson(`${API_BASE}/api/events/${src.id}/photos/moderation?status=${s}`);
+                const list = Array.isArray(data?.photos) ? data.photos : [];
+                return list.map((p) => ({ ...p, photoId: p.photoId || p._id || p.id || '', eventId: src.id, eventTitle: src.title || '' }));
+              } catch (e) {
+                // Con varios eventos, uno que falle no deja la pantalla vacía (como en /content).
+                if (multi) return [];
+                throw e;
+              }
+            }),
+          );
+          return sortPhotosForReview(perEvent.flat());
+        }),
       );
       const next = {};
-      STATUSES.forEach((s, i) => { next[s] = sortPhotosForReview(Array.isArray(results[i]?.photos) ? results[i].photos : []); });
+      STATUSES.forEach((s, i) => { next[s] = perStatus[i]; });
       setLists(next);
       setStatus('ok');
     } catch (e) {
       setError(e?.message || 'No se han podido cargar las fotos.');
       setStatus('error');
     }
-  }, [id]);
+    // sourcesKey resume `sources`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourcesKey, multi]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { setOneIndex(0); }, [tab, sourcesKey, onlyNeedsReview, onlyAiApproved]);
 
   /** Quita la foto de su lista y, si hay destino, la pone en él con los datos nuevos. */
   function movePhoto(photoId, updated) {
@@ -189,14 +294,16 @@ export default function EventPhotosModeration({ id }) {
   }
 
   async function decide(photo, action) {
-    if (!id || !photo?.photoId) return;
+    const eventId = photo?.eventId || id;
+    if (!eventId || !photo?.photoId) return;
     setBusyId(photo.photoId);
     const isViewer = selected?.photoId === photo.photoId;
     try {
-      const res = await apiJson(`${API_BASE}/api/events/${id}/photos/${photo.photoId}/${action}`, {
+      // Desde la tarjeta se conserva la nota que ya tuviera; desde el visor, la escrita.
+      const reviewNote = isViewer ? note || '' : photo.reviewNote || '';
+      const res = await apiJson(`${API_BASE}/api/events/${eventId}/photos/${photo.photoId}/${action}`, {
         method: 'POST',
-        // Desde la tarjeta se conserva la nota que ya tuviera; desde el visor, la escrita.
-        body: JSON.stringify({ reviewNote: isViewer ? note || '' : photo.reviewNote || '' }),
+        body: JSON.stringify(photoDecisionBody(photo, action, reviewNote)),
       });
       const fallback = { status: action === 'approve' ? 'approved' : 'rejected' };
       // La respuesta no trae reviewSource: la decisión la ha tomado el club.
@@ -211,6 +318,7 @@ export default function EventPhotosModeration({ id }) {
   }
 
   async function remove(photo) {
+    const eventId = photo?.eventId || id;
     const ok = await confirmDialog({
       title: '¿Eliminar esta foto?',
       message: 'Se eliminará definitivamente del evento.',
@@ -220,7 +328,7 @@ export default function EventPhotosModeration({ id }) {
     if (!ok) return;
     setBusyId(photo.photoId);
     try {
-      await apiJson(`${API_BASE}/api/events/${id}/photos/${photo.photoId}`, { method: 'DELETE' });
+      await apiJson(`${API_BASE}/api/events/${eventId}/photos/${photo.photoId}`, { method: 'DELETE' });
       movePhoto(photo.photoId, null);
       setSelected(null);
       toast.success('Foto eliminada.');
@@ -232,6 +340,7 @@ export default function EventPhotosModeration({ id }) {
   }
 
   const closeViewer = useCallback(() => setSelected(null), []);
+  const openViewer = (p) => { setSelected(p); setNote(p.reviewNote || ''); };
 
   const photos = lists[tab];
   const isApprovedTab = tab === 'approved';
@@ -240,6 +349,7 @@ export default function EventPhotosModeration({ id }) {
     ? onlyAiApproved ? photos.filter(isAiApproved) : photos
     : onlyNeedsReview ? photos.filter(needsClubReview) : photos;
   const aiApprovedWeek = countAiApprovedSince(lists.approved);
+  const oneByOne = isMobile && mode === 'one';
   // Si se abre una foto y luego cambia (aprobada desde la tarjeta), el visor usa la versión al día.
   const current = selected
     ? STATUSES.flatMap((s) => lists[s]).find((p) => p.photoId === selected.photoId) || selected
@@ -248,12 +358,15 @@ export default function EventPhotosModeration({ id }) {
   return (
     <>
       <Card
-        title="Validación de fotos"
-        subtitle="Revisa lo que suben los asistentes y decide según la misión del evento."
-        actions={<Button variant="ghost" onClick={load} disabled={status === 'loading'}>↻ Recargar</Button>}
+        title={title}
+        subtitle={subtitle}
+        actions={
+          <div className="nv-photo-head-actions">
+            <AiInfo />
+            <Button variant="ghost" onClick={load} disabled={status === 'loading'}>↻ Recargar</Button>
+          </div>
+        }
       >
-        <AiReviewNotice text={AI_REVIEW_NOTICE} style={{ marginBottom: 14 }} />
-
         <Tabs
           label="Estado de las fotos"
           value={tab}
@@ -264,7 +377,7 @@ export default function EventPhotosModeration({ id }) {
           }))}
         />
 
-        <div className="nv-row" style={{ gap: 12, margin: '12px 0', flexWrap: 'wrap' }}>
+        <div className="nv-row nv-photo-filters">
           <label className="nv-check">
             <input
               type="checkbox"
@@ -277,6 +390,17 @@ export default function EventPhotosModeration({ id }) {
             <button type="button" className="nv-link-btn" style={{ marginTop: 0 }} onClick={() => { setTab('approved'); setOnlyAiApproved(true); }}>
               {aiApprovedWeek === 1 ? '1 aprobada por la IA en los últimos 7 días' : `${aiApprovedWeek} aprobadas por la IA en los últimos 7 días`}
             </button>
+          )}
+          {isMobile && (
+            <div className="nv-photo-mode">
+              <Segmented
+                name="photo-mode"
+                label="Cómo ver las fotos"
+                value={mode}
+                onChange={setMode}
+                options={[{ value: 'one', label: 'Una a una' }, { value: 'grid', label: 'Cuadrícula' }]}
+              />
+            </div>
           )}
         </div>
 
@@ -299,25 +423,29 @@ export default function EventPhotosModeration({ id }) {
           <EmptyState title={isApprovedTab ? 'Ninguna foto de esta pestaña la aprobó la IA.' : 'Nada pendiente de tu revisión en esta pestaña.'} />
         )}
 
-        {status === 'ok' && visible.length > 0 && (
+        {status === 'ok' && visible.length > 0 && oneByOne && (
+          <OneByOne
+            photos={visible}
+            index={oneIndex}
+            setIndex={setOneIndex}
+            busy={Boolean(busyId)}
+            showEvent={multi}
+            onOpen={openViewer}
+            onApprove={(x) => decide(x, 'approve')}
+            onReject={(x) => decide(x, 'reject')}
+          />
+        )}
+
+        {status === 'ok' && visible.length > 0 && !oneByOne && (
           <ul className="nv-photo-grid" aria-label={`Fotos ${TAB_LABEL[tab].toLowerCase()}`} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {visible.map((p) => (
-              <li key={p.photoId} className="nv-photo">
-                <button
-                  type="button"
-                  className="nv-photo-open"
-                  onClick={() => { setSelected(p); setNote(p.reviewNote || ''); }}
-                  aria-label={`Ver en grande la foto de @${p.byUsername || 'usuario'}`}
-                >
-                  {isAiBlocked(p) ? (
-                    <BlockedPhotoPlaceholder style={{ height: '100%' }} />
-                  ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.url} alt="" loading="lazy" decoding="async" />
-                  )}
+              <li key={`${p.eventId}:${p.photoId}`} className="nv-photo">
+                <button type="button" className="nv-photo-open" onClick={() => openViewer(p)} aria-label={`Ver en grande la foto de ${who(p)}`}>
+                  {isAiBlocked(p) ? <BlockedPhotoPlaceholder style={{ height: '100%' }} /> : <AuthedPhoto photo={p} alt="" />}
                 </button>
                 <div className="nv-photo-body">
-                  <div className="nv-photo-user">@{p.byUsername || 'usuario'}</div>
+                  <div className="nv-photo-user">{who(p)}</div>
+                  {multi && p.eventTitle && <div className="nv-photo-ai" title={p.eventTitle}>{p.eventTitle}</div>}
                   <div className="nv-photo-ai" title={aiLine(p)}>{aiLine(p)}</div>
                   <DecisionButtons photo={p} busy={busyId === p.photoId} onApprove={(x) => decide(x, 'approve')} onReject={(x) => decide(x, 'reject')} />
                 </div>
@@ -333,6 +461,7 @@ export default function EventPhotosModeration({ id }) {
           busy={busyId === current.photoId}
           note={note}
           setNote={setNote}
+          showEvent={multi}
           onClose={closeViewer}
           onApprove={(x) => decide(x, 'approve')}
           onReject={(x) => decide(x, 'reject')}
