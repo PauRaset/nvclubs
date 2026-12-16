@@ -72,7 +72,7 @@ function Header({ current }) {
 
         {/* «Compartir» no aparece: ninguna respuesta del backend trae un enlace público del evento. */}
         <div className="nv-page-actions">
-          <Button variant="secondary" href="/scanner">Abrir puerta</Button>
+          <Button variant="secondary" href={`/scanner?event=${encodeURIComponent(id)}`}>Abrir puerta</Button>
           {current !== 'datos' && <Button href={`/events/${id}/datos`}>Editar evento</Button>}
         </div>
       </header>

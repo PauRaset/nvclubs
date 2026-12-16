@@ -152,8 +152,8 @@ function FeaturedEvent({ ev, orders }) {
         </div>
 
         <div className="nv-row" style={{ gap: 8 }}>
-          {/* El escáner todavía no acepta un evento por la URL: se elige allí. */}
-          <Button href="/scanner">Abrir puerta</Button>
+          {/* El escáner preselecciona este evento (?event=); si no está en su lista, se elige allí. */}
+          <Button href={`/scanner?event=${encodeURIComponent(id)}`}>Abrir puerta</Button>
           <Button variant="secondary" href={`/events/${id}`}>Ver evento</Button>
         </div>
       </div>
