@@ -289,7 +289,10 @@ a {
 
 /* primary: degradado de marca, texto oscuro en negrita */
 .nv-btn-primary {
-  background: var(--nv-gradient);
+  /* El degradado se pinta desde el borde y sin repetirse: si no, bajo el borde
+     transparente asoma el color del extremo contrario. */
+  background: var(--nv-gradient) border-box no-repeat;
+  border-color: transparent;
   color: var(--nv-on-gradient);
   font-weight: 800;
 }
@@ -726,7 +729,8 @@ a.nv-item:hover, button.nv-item:hover { border-color: var(--nv-accent-border); b
 
 .nv-card-sm { padding: 14px; }
 .nv-card-flush { padding: 0; overflow: hidden; }
-.nv-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+/* Título y acción en la misma línea, centrados en vertical. */
+.nv-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .nv-card-flush > .nv-card-head { padding: 16px 16px 0; }
 .nv-card-title { margin: 0; font-size: var(--nv-fs-md); font-weight: 700; line-height: 1.3; }
 .nv-card-subtitle { margin: 4px 0 0; font-size: var(--nv-fs-sm); color: var(--nv-muted); }
@@ -768,8 +772,9 @@ a.nv-item:hover, button.nv-item:hover { border-color: var(--nv-accent-border); b
 .nv-progress { display: grid; gap: 6px; }
 .nv-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--nv-fs-sm); color: var(--nv-muted); }
 .nv-progress-value { color: var(--nv-text-2); font-variant-numeric: tabular-nums; }
-.nv-progress-track { height: 8px; border-radius: 999px; background: var(--nv-surface-2); overflow: hidden; }
-.nv-progress-fill { height: 100%; border-radius: 999px; background: var(--nv-gradient); transition: width .3s ease; }
+/* El fondo de la barra se ve siempre, también con valor 0. */
+.nv-progress-track { height: 8px; border-radius: 999px; background: #222838; overflow: hidden; }
+.nv-progress-fill { height: 100%; border-radius: 999px; background: var(--nv-gradient) no-repeat; transition: width .3s ease; }
 
 .nv-page-header {
   display: flex; align-items: flex-end; justify-content: space-between;
@@ -842,7 +847,7 @@ a.nv-item:hover, button.nv-item:hover { border-color: var(--nv-accent-border); b
 .nv-nav-link.is-active { background: var(--nv-surface-2); color: var(--nv-text); }
 .nv-nav-link.is-active::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px;
-  border-radius: 3px; background: linear-gradient(180deg, #00C8F0, #E020F0);
+  border-radius: 3px; background: linear-gradient(180deg, #00C8F0, #E020F0) no-repeat;
 }
 .nv-nav-link svg { flex: 0 0 auto; color: var(--nv-muted); }
 .nv-nav-link.is-active svg { color: var(--nv-cyan); }
@@ -874,7 +879,7 @@ a.nv-item:hover, button.nv-item:hover { border-color: var(--nv-accent-border); b
 .nv-tab-link.is-active { color: var(--nv-text); }
 .nv-tab-link.is-active svg { color: var(--nv-cyan); }
 .nv-tab-link.is-active::before {
-  content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 2px; border-radius: 2px; background: var(--nv-gradient);
+  content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 2px; border-radius: 2px; background: var(--nv-gradient) no-repeat;
 }
 
 /* --- Hoja «Más» --- */
