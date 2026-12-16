@@ -1253,3 +1253,8 @@ body[data-nv-bottom-nav]:has(.nv-savebar) { --nv-env-badge-bottom: calc(var(--nv
   .nv-viewer-panel { max-height: none; }
   .nv-viewer-foot { border-left: 1px solid var(--nv-border); }
 }
+.nv-qr-actions { display: grid; gap: 10px; }
+@media (min-width: 600px) { .nv-qr-actions { grid-template-columns: 1fr 1fr; } }
+a.nv-btn.is-disabled { opacity: .45; pointer-events: none; }
+.nv-qr-danger { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--nv-border); justify-items: start; }
+.nv-qr-box { max-width: 420px; }
