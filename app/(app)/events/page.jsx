@@ -1,41 +1,164 @@
 'use client';
-
-import { useEffect, useMemo, useState } from 'react';
+// Eventos: filtros (Próximos · Pasados · Borradores/Sin fecha · Todos), buscador
+// y una fila por evento con miniatura, fecha, estado, vendidas/aforo e ingresos.
+// La fila lleva a la ficha; «Eliminar» está en el menú ⋯ y pide confirmación.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import RequireClub from '@/components/RequireClub';
 import { fetchEvents, deleteEvent } from '@/lib/eventsApi';
+import { getMyClub, getOrders } from '@/lib/clubsApi';
 import { toast, confirmDialog } from '@/components/Toast';
+import { formatEUR } from '@/lib/price';
+import {
+  eventId,
+  eventImage,
+  eventPhase,
+  eventStartMs,
+  eventCapacity,
+  formatEventDateRange,
+  saleStatus,
+  ordersList,
+  ordersForEvent,
+  salesTotals,
+  upcomingEvents,
+} from '@/lib/eventMetrics';
+import { Badge, Button, EmptyState, ErrorState, Menu, PageHeader, ProgressBar, Skeleton, Tabs } from '@/components/ui';
+
+const FILTERS = [
+  { value: 'upcoming', label: 'Próximos' },
+  { value: 'past', label: 'Pasados' },
+  { value: 'draft', label: 'Borradores / Sin fecha' },
+  { value: 'all', label: 'Todos' },
+];
+
+const EMPTY_TEXT = {
+  upcoming: { title: 'No tienes eventos próximos', description: 'Crea uno para empezar a vender entradas.' },
+  past: { title: 'Aún no hay eventos pasados', description: 'Aquí verás los eventos cuando terminen.' },
+  draft: { title: 'No hay borradores ni eventos sin fecha', description: 'Todos tus eventos tienen fecha y están publicados.' },
+  all: { title: 'Todavía no has creado ningún evento', description: 'Crea tu primer evento: tardas un par de minutos.' },
+};
+
+const isDraft = (ev) => ev?.isPublished === false || eventPhase(ev) === 'nodate';
+const eur = (cents) => formatEUR((Number(cents) || 0) / 100);
+
+function matchesFilter(ev, filter) {
+  if (filter === 'all') return true;
+  if (filter === 'draft') return isDraft(ev);
+  if (isDraft(ev)) return false;
+  const phase = eventPhase(ev);
+  return filter === 'past' ? phase === 'past' : phase === 'live' || phase === 'upcoming';
+}
+
+/** Próximos: el más cercano primero. Pasados: el más reciente primero. Todos: próximos y después pasados. */
+function sortFor(list, filter) {
+  if (filter === 'past') return [...list].sort((a, b) => (eventStartMs(b) || 0) - (eventStartMs(a) || 0));
+  if (filter === 'upcoming' || filter === 'draft') return upcomingEvents(list).concat(list.filter((ev) => eventPhase(ev) === 'past'));
+  const next = upcomingEvents(list);
+  const past = list.filter((ev) => eventPhase(ev) === 'past').sort((a, b) => (eventStartMs(b) || 0) - (eventStartMs(a) || 0));
+  return next.concat(past);
+}
+
+function Thumb({ ev }) {
+  const src = eventImage(ev);
+  return (
+    <div className="nv-cover nv-evrow-thumb" aria-hidden="true">
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" />
+      ) : (
+        <div className="nv-cover-empty nv-evrow-thumb-empty">{(ev?.title || 'E').slice(0, 1)}</div>
+      )}
+    </div>
+  );
+}
+
+function EventRow({ ev, orders, ordersOk, deleting, onDelete }) {
+  const id = eventId(ev);
+  const { sold, capacity } = eventCapacity(ev);
+  const status = saleStatus(ev);
+  const cents = salesTotals(ordersForEvent(orders, id)).cents;
+  return (
+    <li className={`nv-evrow${deleting ? ' is-busy' : ''}`}>
+      <Thumb ev={ev} />
+      <div className="nv-evrow-main">
+        <Link href={`/events/${id}`} className="nv-evrow-link">
+          <span className="nv-evrow-title">{ev.title || 'Evento sin título'}</span>
+        </Link>
+        {eventPhase(ev) !== 'nodate' && <span className="nv-evrow-date">{formatEventDateRange(ev)}</span>}
+        <Badge tone={status.tone}>{status.label}</Badge>
+      </div>
+      <div className="nv-evrow-sales">
+        {capacity ? (
+          <ProgressBar label="Vendidas" value={sold} max={capacity} valueText={`${sold} / ${capacity}`} />
+        ) : (
+          <div className="nv-evrow-stat"><span className="nv-muted">Vendidas</span><strong>{sold}</strong></div>
+        )}
+      </div>
+      <div className="nv-evrow-stat nv-evrow-money">
+        <span className="nv-muted">Ingresos</span>
+        <strong>{ordersOk ? eur(cents) : '—'}</strong>
+      </div>
+      <div className="nv-evrow-menu">
+        <Menu
+          label={`Más acciones de «${ev.title || 'evento'}»`}
+          items={[
+            { label: 'Ver ficha', onSelect: () => { window.location.assign(`/events/${id}`); } },
+            { label: 'Editar datos', onSelect: () => { window.location.assign(`/events/${id}/datos`); } },
+            { label: deleting ? 'Eliminando…' : 'Eliminar', danger: true, disabled: deleting, onSelect: () => onDelete(ev) },
+          ]}
+        />
+      </div>
+    </li>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <ul className="nv-evlist" aria-busy="true" aria-label="Cargando eventos">
+      {[0, 1, 2].map((i) => (
+        <li key={i} className="nv-evrow">
+          <Skeleton radius={10} style={{ aspectRatio: '16 / 9' }} height="auto" />
+          <div className="nv-evrow-main"><Skeleton width="60%" height={18} /><Skeleton width="40%" /></div>
+          <div className="nv-evrow-sales"><Skeleton height={8} /></div>
+          <div className="nv-evrow-money"><Skeleton width={60} /></div>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function EventsListPage() {
-  const [events, setEvents] = useState([]);
-  const [msg, setMsg] = useState('Cargando...');
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState({ status: 'loading', events: [], error: '' });
+  const [orders, setOrders] = useState({ ok: false, list: [] });
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState('upcoming');
   const [deletingId, setDeletingId] = useState('');
 
-  async function load() {
-    setLoading(true);
-    setMsg('Cargando...');
-    const r = await fetchEvents();
+  const load = useCallback(async () => {
+    setState((s) => ({ ...s, status: s.events.length ? 'ok' : 'loading', error: '' }));
+    const [r, club] = await Promise.all([fetchEvents(), getMyClub().catch(() => null)]);
     if (!r.ok) {
-      setEvents([]);
-      setMsg(r.data?.message || `Error (HTTP ${r.status})`);
-      setLoading(false);
+      setState({ status: 'error', events: [], error: r.data?.message || `No se han podido cargar tus eventos (HTTP ${r.status}).` });
       return;
     }
-    setEvents(Array.isArray(r.data) ? r.data : []);
-    setMsg('');
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    load();
+    setState({ status: 'ok', events: Array.isArray(r.data) ? r.data : [], error: '' });
+    // Ingresos: con los pedidos del club (si fallan, la lista se ve igual, sin ingresos).
+    const clubId = String(club?._id || '');
+    if (!clubId) return;
+    try {
+      setOrders({ ok: true, list: ordersList(await getOrders(clubId)) });
+    } catch {
+      setOrders({ ok: false, list: [] });
+    }
   }, []);
 
-  async function onDelete(id) {
+  useEffect(() => { load(); }, [load]);
+
+  async function onDelete(ev) {
+    const id = eventId(ev);
     const ok = await confirmDialog({
       title: '¿Eliminar este evento?',
-      message: 'Esta acción no se puede deshacer. El evento dejará de estar disponible.',
+      message: `«${ev.title || 'Evento sin título'}» dejará de estar disponible. Esta acción no se puede deshacer.`,
       confirmText: 'Eliminar',
       cancelText: 'Cancelar',
       danger: true,
@@ -53,563 +176,78 @@ export default function EventsListPage() {
     toast.success('Evento eliminado correctamente.');
   }
 
-  function getEventTimestamp(ev) {
-    const raw = ev?.startAt || ev?.startDate || ev?.date || ev?.eventDate || ev?.startsAt;
-    const ts = raw ? new Date(raw).getTime() : 0;
-    return Number.isFinite(ts) ? ts : 0;
-  }
-
-  function getEventStatus(ev) {
-    const now = Date.now();
-    const start = getEventTimestamp(ev);
-    const endRaw = ev?.endAt || ev?.endDate || ev?.endsAt;
-    const end = endRaw ? new Date(endRaw).getTime() : 0;
-
-    if (end && end < now) {
-      return { key: 'past', label: 'Finalizado' };
-    }
-
-    if (start && start < now && (!end || end >= now)) {
-      return { key: 'live', label: 'En curso' };
-    }
-
-    if (start && start >= now) {
-      return { key: 'upcoming', label: 'Próximo' };
-    }
-
-    return { key: 'draft', label: 'Sin fecha' };
-  }
-
-  function formatDateRange(ev) {
-    const startRaw = ev?.startAt || ev?.startDate || ev?.date || ev?.eventDate || ev?.startsAt;
-    const endRaw = ev?.endAt || ev?.endDate || ev?.endsAt;
-
-    const start = startRaw ? new Date(startRaw) : null;
-    const end = endRaw ? new Date(endRaw) : null;
-
-    const sameDay = start && end && start.toDateString() === end.toDateString();
-
-    if (start && end && sameDay) {
-      return `${start.toLocaleDateString('es-ES', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      })} · ${start.toLocaleTimeString('es-ES', {
-        hour: '2-digit',
-        minute: '2-digit',
-      })} - ${end.toLocaleTimeString('es-ES', {
-        hour: '2-digit',
-        minute: '2-digit',
-      })}`;
-    }
-
-    if (start && end) {
-      return `${start.toLocaleString('es-ES')} — ${end.toLocaleString('es-ES')}`;
-    }
-
-    if (start) {
-      return start.toLocaleString('es-ES');
-    }
-
-    return 'Fecha pendiente';
-  }
-
-  const sortedEvents = useMemo(() => {
-    return [...(events || [])].sort((a, b) => {
-      const aTs = getEventTimestamp(a);
-      const bTs = getEventTimestamp(b);
-      return bTs - aTs;
-    });
-  }, [events]);
-
-  const filteredEvents = useMemo(() => {
-    const term = query.trim().toLowerCase();
-
-    return sortedEvents.filter((ev) => {
-      const title = String(ev?.title || '').toLowerCase();
-      const city = String(ev?.city || ev?.location || '').toLowerCase();
-      const status = getEventStatus(ev).key;
-
-      const matchesQuery = !term || title.includes(term) || city.includes(term);
-      const matchesFilter =
-        filter === 'all' ||
-        (filter === 'upcoming' && (status === 'upcoming' || status === 'live')) ||
-        (filter === 'past' && status === 'past') ||
-        (filter === 'draft' && status === 'draft');
-
-      return matchesQuery && matchesFilter;
-    });
-  }, [sortedEvents, query, filter]);
-
   const counts = useMemo(() => {
-    return (events || []).reduce(
-      (acc, ev) => {
-        const status = getEventStatus(ev).key;
-        acc.all += 1;
-        if (status === 'upcoming' || status === 'live') acc.upcoming += 1;
-        if (status === 'past') acc.past += 1;
-        if (status === 'draft') acc.draft += 1;
-        return acc;
-      },
-      { all: 0, upcoming: 0, past: 0, draft: 0 }
-    );
-  }, [events]);
+    const c = { upcoming: 0, past: 0, draft: 0, all: 0 };
+    for (const ev of state.events) for (const f of FILTERS) if (matchesFilter(ev, f.value)) c[f.value] += 1;
+    return c;
+  }, [state.events]);
 
-  const pageStyle = {
-    // El fondo, el padding y el ancho máximo los pone el AppShell.
-    color: 'var(--nv-text)',
-  };
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    const list = state.events.filter((ev) => {
+      if (!matchesFilter(ev, filter)) return false;
+      if (!term) return true;
+      return `${ev?.title || ''} ${ev?.city || ''}`.toLowerCase().includes(term);
+    });
+    return sortFor(list, filter);
+  }, [state.events, filter, query]);
 
-  const shellStyle = {
-    width: '100%',
-    margin: '0 auto',
-    display: 'grid',
-    gap: 22,
-  };
-
-  const heroStyle = {
-    gap: 18,
-    padding: 26,
-    borderRadius: 24,
-    background: 'linear-gradient(135deg, rgba(0,229,255,0.12), rgba(15,22,41,0.96))',
-    border: '1px solid rgba(0,229,255,0.18)',
-    boxShadow: '0 18px 50px rgba(0,0,0,0.24)',
-  };
-
-  const titleStyle = {
-    margin: 0,
-    fontSize: 'clamp(28px, 4vw, 42px)',
-    lineHeight: 1.02,
-    letterSpacing: '-0.03em',
-    fontWeight: 900,
-  };
-
-  const mutedStyle = {
-    color: '#cbd5e1',
-    lineHeight: 1.65,
-    fontSize: 15,
-  };
-
-  const primaryBtn = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 48,
-    padding: '0 18px',
-    borderRadius: 14,
-    background: '#00e5ff',
-    color: '#001018',
-    fontWeight: 800,
-    textDecoration: 'none',
-    border: '1px solid #00d4eb',
-    boxShadow: '0 12px 32px rgba(0,229,255,0.22)',
-    whiteSpace: 'nowrap',
-  };
-
-  const panelStyle = {
-    background: 'var(--nv-surface)',
-    border: '1px solid rgba(255,255,255,0.06)',
-    borderRadius: 22,
-    padding: 20,
-    boxShadow: '0 14px 40px rgba(0,0,0,0.20)',
-  };
-
-  const toolbarStyle = {
-    ...panelStyle,
-    display: 'grid',
-    gap: 16,
-  };
-
-  const filterRowStyle = {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 10,
-  };
-
-  const statGridStyle = {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-    gap: 14,
-  };
-
-  const statCardStyle = {
-    padding: 16,
-    borderRadius: 18,
-    border: '1px solid rgba(255,255,255,0.06)',
-    background: 'rgba(255,255,255,0.02)',
-  };
-
-  const listStyle = {
-    display: 'grid',
-    gap: 16,
-  };
-
-  function getStatusStyles(key) {
-    if (key === 'live') {
-      return {
-        background: 'rgba(34,197,94,0.12)',
-        border: '1px solid rgba(34,197,94,0.24)',
-        color: '#86efac',
-      };
-    }
-    if (key === 'upcoming') {
-      return {
-        background: 'rgba(0,229,255,0.08)',
-        border: '1px solid rgba(0,229,255,0.18)',
-        color: '#67e8f9',
-      };
-    }
-    if (key === 'past') {
-      return {
-        background: 'rgba(148,163,184,0.08)',
-        border: '1px solid rgba(148,163,184,0.18)',
-        color: '#cbd5e1',
-      };
-    }
-    return {
-      background: 'rgba(250,204,21,0.08)',
-      border: '1px solid rgba(250,204,21,0.18)',
-      color: '#fde68a',
-    };
-  }
+  const empty = EMPTY_TEXT[filter];
 
   return (
     <RequireClub>
-      <div style={pageStyle}>
-        <div style={shellStyle}>
-          <section className="nv-hero-split" style={heroStyle}>
-            <div>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  padding: '8px 12px',
-                  borderRadius: 999,
-                  border: '1px solid rgba(0,229,255,0.2)',
-                  background: 'rgba(0,229,255,0.08)',
-                  color: '#7dd3fc',
-                  fontWeight: 800,
-                  fontSize: 13,
-                  marginBottom: 14,
-                }}
-              >
-                Gestión de eventos
-              </div>
-              <h1 style={titleStyle}>Tus eventos</h1>
-              <p style={{ ...mutedStyle, margin: '12px 0 0', maxWidth: 760 }}>
-                Gestiona tus eventos desde un panel más visual y profesional. Aquí podrás ver el
-                listado completo, filtrar por estado y mantener una mejor organización del club.
-              </p>
-            </div>
+      <PageHeader title="Eventos" actions={<Button href="/events/new">Crear evento</Button>} />
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <a href="/events/new" style={primaryBtn}>
-                + Crear evento
-              </a>
-            </div>
-          </section>
-
-          <section className="nv-stagger" style={statGridStyle}>
-            <article style={statCardStyle}>
-              <div style={{ color: '#94a3b8', fontSize: 13, marginBottom: 10 }}>Total</div>
-              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.all}</div>
-              <div style={{ color: '#cbd5e1', fontSize: 13, marginTop: 10 }}>Eventos detectados</div>
-            </article>
-            <article style={statCardStyle}>
-              <div style={{ color: '#94a3b8', fontSize: 13, marginBottom: 10 }}>Próximos</div>
-              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.upcoming}</div>
-              <div style={{ color: '#cbd5e1', fontSize: 13, marginTop: 10 }}>Eventos futuros o en curso</div>
-            </article>
-            <article style={statCardStyle}>
-              <div style={{ color: '#94a3b8', fontSize: 13, marginBottom: 10 }}>Finalizados</div>
-              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.past}</div>
-              <div style={{ color: '#cbd5e1', fontSize: 13, marginTop: 10 }}>Eventos ya celebrados</div>
-            </article>
-            <article style={statCardStyle}>
-              <div style={{ color: '#94a3b8', fontSize: 13, marginBottom: 10 }}>Sin fecha</div>
-              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.draft}</div>
-              <div style={{ color: '#cbd5e1', fontSize: 13, marginTop: 10 }}>Pendientes de completar</div>
-            </article>
-          </section>
-
-          <section style={toolbarStyle}>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(0, 1fr) auto',
-                gap: 14,
-                alignItems: 'center',
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 800, fontSize: 18 }}>Explorar eventos</div>
-                <div style={{ color: '#94a3b8', fontSize: 14, marginTop: 6 }}>
-                  Busca por nombre o ubicación y filtra el estado del evento.
-                </div>
-              </div>
-              <div style={{ color: '#94a3b8', fontSize: 14 }}>
-                Mostrando {filteredEvents.length} de {events.length}
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(0, 1fr) auto',
-                gap: 14,
-                alignItems: 'center',
-              }}
-            >
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar por nombre o ciudad"
-                style={{
-                  width: '100%',
-                  minHeight: 48,
-                  borderRadius: 14,
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  background: 'rgba(255,255,255,0.03)',
-                  color: '#e5e7eb',
-                  padding: '0 14px',
-                  outline: 'none',
-                  fontSize: 14,
-                }}
-              />
-
-              <div style={filterRowStyle}>
-                {[
-                  { key: 'all', label: 'Todos' },
-                  { key: 'upcoming', label: 'Próximos' },
-                  { key: 'past', label: 'Pasados' },
-                  { key: 'draft', label: 'Sin fecha' },
-                ].map((item) => {
-                  const active = filter === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      onClick={() => setFilter(item.key)}
-                      style={{
-                        minHeight: 42,
-                        padding: '0 14px',
-                        borderRadius: 12,
-                        border: active
-                          ? '1px solid rgba(0,229,255,0.26)'
-                          : '1px solid rgba(255,255,255,0.08)',
-                        background: active ? 'rgba(0,229,255,0.12)' : 'rgba(255,255,255,0.03)',
-                        color: active ? '#7dd3fc' : '#cbd5e1',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-
-          {loading && (
-            <section style={listStyle}>
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="nv-event-card" style={{ ...panelStyle, padding: 18 }}>
-                  <div className="nv-skeleton" style={{ width: '100%', aspectRatio: '16 / 10', borderRadius: 18 }} />
-                  <div style={{ minWidth: 0 }}>
-                    <div className="nv-skeleton nv-skeleton-line lg" style={{ width: '55%' }} />
-                    <div className="nv-skeleton nv-skeleton-line" style={{ width: '35%' }} />
-                    <div className="nv-skeleton nv-skeleton-line" style={{ width: '25%' }} />
-                  </div>
-                  <div className="nv-event-actions">
-                    <div className="nv-skeleton" style={{ height: 44, borderRadius: 12 }} />
-                    <div className="nv-skeleton" style={{ height: 44, borderRadius: 12 }} />
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
-          {!loading && msg && <div style={panelStyle}>{msg}</div>}
-
-          {!loading && !msg && filteredEvents.length === 0 && (
-            <section style={panelStyle}>
-              <div className="nv-empty">
-                <div className="nv-empty-icon" aria-hidden="true">
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
-                    <rect x="3" y="5" width="18" height="16" rx="3" stroke="currentColor" strokeWidth="2" />
-                    <path d="M3 9h18M8 3v4M16 3v4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                  </svg>
-                </div>
-                <div className="nv-empty-title">No hay eventos en esta vista</div>
-                <div className="nv-empty-text">
-                  No se han encontrado eventos con los filtros actuales. Prueba con otra búsqueda o crea tu primer evento.
-                </div>
-                <a href="/events/new" style={{ ...primaryBtn, marginTop: 10 }}>+ Crear evento</a>
-              </div>
-            </section>
-          )}
-
-          {!loading && !msg && filteredEvents.length > 0 && (
-            <section className="nv-stagger" style={listStyle}>
-              {filteredEvents.map((ev) => {
-                const id = ev._id || ev.id;
-                const status = getEventStatus(ev);
-                const statusStyle = getStatusStyles(status.key);
-                const cover = ev.heroImage || ev.image || ev.coverImage || ev.poster || '';
-                const city = ev.city || ev.location || ev.venue || 'Ubicación pendiente';
-
-                return (
-                  <article
-                    key={id}
-                    className="nv-event-card"
-                    style={{
-                      ...panelStyle,
-                      padding: 18,
-                    }}
-                  >
-                    <div
-                      className={cover ? 'nv-cover' : ''}
-                      style={{
-                        width: '100%',
-                        aspectRatio: '16 / 10',
-                        borderRadius: 18,
-                        overflow: 'hidden',
-                        border: '1px solid rgba(255,255,255,0.06)',
-                        background:
-                          cover
-                            ? 'var(--nv-bg)'
-                            : 'linear-gradient(135deg, rgba(0,229,255,0.14), rgba(255,255,255,0.03))',
-                        display: 'grid',
-                        placeItems: 'center',
-                      }}
-                    >
-                      {cover ? (
-                        <img
-                          src={cover}
-                          alt={`Portada de ${ev.title || 'evento'}`}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      ) : (
-                        <div style={{ color: '#7dd3fc', fontWeight: 800, fontSize: 14 }}>Sin imagen</div>
-                      )}
-                    </div>
-
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                        <h2
-                          style={{
-                            margin: 0,
-                            fontSize: 24,
-                            fontWeight: 900,
-                            letterSpacing: '-0.03em',
-                            minWidth: 0,
-                          }}
-                        >
-                          {ev.title || 'Evento sin título'}
-                        </h2>
-                        <span
-                          style={{
-                            ...statusStyle,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            minHeight: 32,
-                            padding: '0 12px',
-                            borderRadius: 999,
-                            fontSize: 12,
-                            fontWeight: 800,
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {status.label}
-                        </span>
-                      </div>
-
-                      <div style={{ marginTop: 10, color: '#cbd5e1', fontSize: 14, lineHeight: 1.6 }}>
-                        {formatDateRange(ev)}
-                      </div>
-
-                      <div style={{ marginTop: 6, color: '#94a3b8', fontSize: 14 }}>{city}</div>
-
-                      <div
-                        style={{
-                          marginTop: 16,
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          gap: 10,
-                        }}
-                      >
-                        <div
-                          style={{
-                            padding: '10px 12px',
-                            borderRadius: 14,
-                            background: 'rgba(255,255,255,0.03)',
-                            border: '1px solid rgba(255,255,255,0.06)',
-                            fontSize: 13,
-                            color: '#cbd5e1',
-                          }}
-                        >
-                          ID: {id}
-                        </div>
-                        {ev.category && (
-                          <div
-                            style={{
-                              padding: '10px 12px',
-                              borderRadius: 14,
-                              background: 'rgba(255,255,255,0.03)',
-                              border: '1px solid rgba(255,255,255,0.06)',
-                              fontSize: 13,
-                              color: '#cbd5e1',
-                            }}
-                          >
-                            Categoría: {ev.category}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="nv-event-actions">
-                      <a
-                        href={`/events/${id}`}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          minHeight: 44,
-                          padding: '0 14px',
-                          borderRadius: 12,
-                          border: '1px solid rgba(255,255,255,0.1)',
-                          color: '#e5e7eb',
-                          textDecoration: 'none',
-                          fontWeight: 700,
-                          background: 'rgba(255,255,255,0.03)',
-                        }}
-                      >
-                        Ver / Editar
-                      </a>
-                      <button
-                        onClick={() => onDelete(id)}
-                        disabled={deletingId === id}
-                        style={{
-                          minHeight: 44,
-                          padding: '0 14px',
-                          borderRadius: 12,
-                          border: '1px solid rgba(255,107,129,0.22)',
-                          background: 'rgba(255,107,129,0.06)',
-                          color: '#ff8ea1',
-                          fontWeight: 700,
-                          cursor: deletingId === id ? 'not-allowed' : 'pointer',
-                          opacity: deletingId === id ? 0.6 : 1,
-                        }}
-                      >
-                        {deletingId === id ? 'Eliminando…' : 'Eliminar'}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </section>
-          )}
+      <div className="nv-evtools">
+        <Tabs
+          label="Filtrar eventos"
+          value={filter}
+          onChange={setFilter}
+          items={FILTERS.map((f) => ({ value: f.value, label: state.status === 'ok' ? `${f.label} (${counts[f.value]})` : f.label }))}
+        />
+        <div className="nv-evsearch">
+          <label htmlFor="ev-search" className="nv-visually-hidden">Buscar eventos</label>
+          <input
+            id="ev-search"
+            className="nv-input"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar por nombre o ciudad"
+          />
         </div>
       </div>
+
+      {state.status === 'loading' && <ListSkeleton />}
+
+      {state.status === 'error' && (
+        <div className="nv-card"><ErrorState message={state.error} onRetry={load} /></div>
+      )}
+
+      {state.status === 'ok' && visible.length === 0 && (
+        <div className="nv-card">
+          {query.trim() ? (
+            <EmptyState title="Ningún evento coincide con la búsqueda" description="Prueba con otro nombre o ciudad." action={<Button variant="secondary" onClick={() => setQuery('')}>Borrar búsqueda</Button>} />
+          ) : (
+            <EmptyState title={empty.title} description={empty.description} action={filter !== 'past' ? <Button href="/events/new">Crear evento</Button> : null} />
+          )}
+        </div>
+      )}
+
+      {state.status === 'ok' && visible.length > 0 && (
+        <ul className="nv-evlist" aria-label="Eventos">
+          {visible.map((ev) => (
+            <EventRow
+              key={eventId(ev)}
+              ev={ev}
+              orders={orders.list}
+              ordersOk={orders.ok}
+              deleting={deletingId === eventId(ev)}
+              onDelete={onDelete}
+            />
+          ))}
+        </ul>
+      )}
     </RequireClub>
   );
 }
