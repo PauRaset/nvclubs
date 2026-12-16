@@ -1,0 +1,28 @@
+// Barra de progreso con el degradado de marca.
+//   <ProgressBar value={128} max={200} label="Vendidas" />        // muestra «128 / 200»
+//   <ProgressBar value={0.4} max={1} showValue={false} />
+export default function ProgressBar({ value = 0, max = 100, label, showValue = true, valueText }) {
+  const safeMax = Number(max) > 0 ? Number(max) : 100;
+  const v = Math.min(Math.max(Number(value) || 0, 0), safeMax);
+  const pct = Math.round((v / safeMax) * 100);
+  return (
+    <div className="nv-progress">
+      {(label || showValue) && (
+        <div className="nv-progress-head">
+          {label && <span>{label}</span>}
+          {showValue && <span className="nv-progress-value">{valueText ?? `${v} / ${safeMax}`}</span>}
+        </div>
+      )}
+      <div
+        className="nv-progress-track"
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={safeMax}
+        aria-valuenow={v}
+      >
+        <div className="nv-progress-fill" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
