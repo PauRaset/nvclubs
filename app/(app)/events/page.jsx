@@ -14,12 +14,11 @@ import {
   eventImage,
   eventPhase,
   eventStartMs,
-  eventCapacity,
+  eventSales,
   formatEventDateRange,
   saleStatus,
   ordersList,
   ordersForEvent,
-  salesTotals,
   upcomingEvents,
 } from '@/lib/eventMetrics';
 import { Badge, Button, EmptyState, ErrorState, Menu, PageHeader, ProgressBar, Skeleton, Tabs } from '@/components/ui';
@@ -74,9 +73,9 @@ function Thumb({ ev }) {
 
 function EventRow({ ev, orders, ordersOk, deleting, onDelete }) {
   const id = eventId(ev);
-  const { sold, capacity } = eventCapacity(ev);
+  // Mismo cálculo que Inicio y la ficha: aforo (tandas + lista) e ingresos (tandas + lista pagada).
+  const { sold, capacity, cents } = eventSales(ev, ordersForEvent(orders, id));
   const status = saleStatus(ev);
-  const cents = salesTotals(ordersForEvent(orders, id)).cents;
   return (
     <li className={`nv-evrow${deleting ? ' is-busy' : ''}`}>
       <Thumb ev={ev} />

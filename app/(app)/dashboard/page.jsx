@@ -16,7 +16,7 @@ import {
   accessTypeLabel,
   centsToEUR,
   deltaPct,
-  eventCapacity,
+  eventSales,
   eventId,
   eventImage,
   featuredEvent,
@@ -122,8 +122,9 @@ function Cover({ ev }) {
 
 function FeaturedEvent({ ev, orders }) {
   const id = eventId(ev);
-  const { sold, capacity } = eventCapacity(ev);
-  const sales = salesTotals(ordersForEvent(orders, id));
+  // Mismo cálculo que Eventos y la ficha: aforo (tandas + lista) e ingresos (tandas + lista pagada).
+  const sales = eventSales(ev, ordersForEvent(orders, id));
+  const { sold, capacity } = sales;
   const live = featuredLabel(ev) === 'Ahora';
   const meta = [formatEventDate(ev), minAgeLabel(ev), accessTypeLabel(ev)].filter(Boolean).join(' · ');
 
@@ -254,7 +255,7 @@ function UpcomingTable({ events, orders }) {
       key: 'sold',
       label: 'Vendidas',
       render: (ev) => {
-        const { sold, capacity } = eventCapacity(ev);
+        const { sold, capacity } = eventSales(ev, ordersForEvent(orders, eventId(ev)));
         if (!capacity) return <span className="nv-num">{intFmt(sold)}</span>;
         return (
           <div className="nv-cell-progress">
@@ -268,7 +269,7 @@ function UpcomingTable({ events, orders }) {
       key: 'revenue',
       label: 'Ingresos',
       align: 'num',
-      render: (ev) => eur(salesTotals(ordersForEvent(orders, eventId(ev))).cents),
+      render: (ev) => eur(eventSales(ev, ordersForEvent(orders, eventId(ev))).cents),
     },
     {
       key: 'status',
