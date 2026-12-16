@@ -27,8 +27,9 @@ export default function ApiEnvBadge() {
       title={`Este portal usa la API ${API_HOST}`}
       style={{
         position: 'fixed',
-        left: 'max(12px, env(safe-area-inset-left))',
-        bottom: 'max(12px, env(safe-area-inset-bottom))',
+        // El AppShell desplaza el aviso para no tapar la barra lateral ni la inferior.
+        left: 'var(--nv-env-badge-left, max(12px, env(safe-area-inset-left)))',
+        bottom: 'var(--nv-env-badge-bottom, max(12px, env(safe-area-inset-bottom)))',
         zIndex: 900,
         maxWidth: 'calc(100vw - 24px)',
         padding: '6px 12px',

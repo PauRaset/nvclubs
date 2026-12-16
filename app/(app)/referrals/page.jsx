@@ -276,8 +276,9 @@ export default function ReferralsPage() {
   }, [eventDetail]);
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,rgba(0,229,255,0.10),transparent_22%),linear-gradient(180deg,var(--nv-bg),var(--nv-bg))] text-white">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 md:px-6 lg:px-8">
+    <div className="text-white">
+      {/* El fondo, el padding y el ancho máximo los pone el AppShell */}
+      <div className="flex w-full flex-col gap-6">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
             <div className="text-sm font-semibold uppercase tracking-[0.18em] text-cyan-300/80">
@@ -542,6 +543,6 @@ export default function ReferralsPage() {
           </>
         )}
       </div>
-    </main>
+    </div>
   );
 }

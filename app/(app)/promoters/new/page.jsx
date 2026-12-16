@@ -9,7 +9,7 @@ export default function NewPromoterPage() {
 
   return (
     <RequireClub>
-      <main className="nv-shell" style={{ padding: '8px 0 24px', maxWidth: 1040 }}>
+      <div className="nv-shell">
         <section className="nv-hero">
           <div className="nv-badge">Nuevo promotor</div>
           <h1 className="nv-h1" style={{ marginTop: 14 }}>Dar de alta un promotor</h1>
@@ -22,7 +22,7 @@ export default function NewPromoterPage() {
           mode="create"
           onSaved={(p) => router.push(`/promoters/${p?._id || p?.id || ''}`)}
         />
-      </main>
+      </div>
     </RequireClub>
   );
 }

@@ -108,7 +108,7 @@ export default function PromotionRedemptionsPage() {
 
   return (
     <RequireClub>
-      <main className="nv-page">
+      <div className="nv-page">
         <div className="nv-shell">
           <header style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
             <div>
@@ -211,7 +211,7 @@ export default function PromotionRedemptionsPage() {
             </>
           )}
         </div>
-      </main>
+      </div>
     </RequireClub>
   );
 }

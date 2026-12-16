@@ -75,7 +75,7 @@ export default function PromotersPage() {
 
   return (
     <RequireClub>
-      <main className="nv-shell" style={{ padding: '8px 0 24px' }}>
+      <div className="nv-shell">
         <section className="nv-hero nv-hero-split">
           <div>
             <div className="nv-badge">Listas de promotores</div>
@@ -205,7 +205,7 @@ export default function PromotersPage() {
             })}
           </ul>
         )}
-      </main>
+      </div>
     </RequireClub>
   );
 }

@@ -59,7 +59,7 @@ export default function EditPromoterPage() {
 
   return (
     <RequireClub>
-      <main className="nv-shell" style={{ padding: '8px 0 24px', maxWidth: 1040 }}>
+      <div className="nv-shell">
         {state === 'loading' && (
           <section className="nv-card" style={{ display: 'grid', gap: 12 }}>
             <div className="nv-skeleton nv-skeleton-line lg" style={{ width: '40%' }} />
@@ -130,7 +130,7 @@ export default function EditPromoterPage() {
             />
           </>
         )}
-      </main>
+      </div>
     </RequireClub>
   );
 }

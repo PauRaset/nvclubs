@@ -1,5 +1,5 @@
 // app/register/page.jsx
-export const metadata = { title: 'Registro de clubs · NightVibe' };
+export const metadata = { title: { absolute: 'Solicitar acceso · NightVibe Clubs' } };
 
 import RegistrationRequestForm from '@/components/RegistrationRequestForm';
 

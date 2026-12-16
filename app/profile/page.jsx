@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getUser, setSession, clearSession } from '@/lib/apiClient';
 import { getMe, updateMe, uploadAvatar } from '@/lib/userApi';
-import TopNav from '@/components/TopNav';
 import { toast, confirmDialog } from '@/components/Toast';
 
 function normalizeInstagram(input) {
@@ -218,21 +217,18 @@ export default function ProfilePage() {
   if (loading) {
     return (
       <div className={styles.page}>
-        <TopNav active="profile" />
-        <main className={styles.container} style={{ marginTop: 20, marginBottom: 24 }}>
+        <div className={styles.container}>
           <section className={styles.card}>
             <div className={styles.notice}>Cargando perfil...</div>
           </section>
-        </main>
+        </div>
       </div>
     );
   }
 
   return (
     <div className={styles.page}>
-      <TopNav active="profile" />
-
-      <main className={styles.container} style={{ marginTop: 20, marginBottom: 24 }}>
+      <div className={styles.container}>
         <section className={styles.hero}>
           <div className={styles.heroLeft}>
             <div className={styles.heroBadge}>Perfil del club</div>
@@ -439,21 +435,18 @@ export default function ProfilePage() {
             </section>
           </div>
         </div>
-      </main>
+      </div>
 
       <style jsx>{`
         :global(html), :global(body) {
           background: var(--nv-bg);
         }
         .${styles.page} {
-          min-height: 100dvh;
-          background: radial-gradient(circle at top, rgba(0,229,255,0.08), transparent 0 24%), var(--nv-bg);
-          color: #e6f0ff;
+          color: var(--nv-text);
         }
+        /* El padding y el ancho máximo los pone el AppShell */
         .${styles.container} {
-          max-width: 1180px;
           margin: 0 auto;
-          padding: 0 16px;
           display: grid;
           gap: 18px;
         }

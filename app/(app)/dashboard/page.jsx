@@ -483,16 +483,12 @@ function DashboardInner() {
   ];
 
   const container = {
-    minHeight: '100vh',
-    background:
-      'radial-gradient(circle at top, rgba(0,229,255,0.12), transparent 0 28%), var(--nv-bg)',
-    color: '#e5e7eb',
-    padding: '32px 24px 48px',
+    // El fondo, el padding y el ancho máximo los pone el AppShell.
+    color: 'var(--nv-text)',
   };
 
   const shell = {
     width: '100%',
-    maxWidth: 1280,
     margin: '0 auto',
     display: 'grid',
     gap: 24,
@@ -675,7 +671,7 @@ function DashboardInner() {
   };
 
   return (
-    <main style={container}>
+    <div style={container}>
       <div style={shell}>
         <section style={hero}>
           <div>
@@ -958,7 +954,7 @@ function DashboardInner() {
           </article>
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 
