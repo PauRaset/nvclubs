@@ -1,7 +1,7 @@
 'use client';
-// Pestaña Datos: el formulario completo del evento, como estaba en /events/[id].
-// Al guardar ya no se va a /events: se queda aquí (EventForm muestra el aviso
-// «Cambios guardados») y se refresca la cabecera.
+// Pestaña Datos: el formulario completo del evento. Al guardar se queda aquí
+// (EventForm muestra «Cambios guardados» y pasa a mostrar el evento guardado)
+// y se refresca la cabecera de la ficha.
 import { useState } from 'react';
 import EventForm from '@/components/EventForm';
 import { useEventDetail } from '@/components/event/EventContext';
@@ -22,9 +22,5 @@ export default function EventDataTab() {
     );
   }
 
-  return (
-    <Card title="Datos del evento" subtitle="Edita los campos y guarda los cambios cuando termines.">
-      <EventForm mode="edit" initial={initial} onSaved={() => reload()} />
-    </Card>
-  );
+  return <EventForm mode="edit" initial={initial} onSaved={() => reload()} />;
 }

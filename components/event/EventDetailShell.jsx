@@ -23,7 +23,7 @@ function activeTab(pathname, id) {
   return TABS.find((t) => t.value === seg)?.value || 'resumen';
 }
 
-function Header() {
+function Header({ current }) {
   const { id, event, status } = useEventDetail();
   const title = event?.title || (status === 'loading' ? '' : 'Evento sin título');
   const sale = event ? saleStatus(event) : null;
@@ -72,8 +72,8 @@ function Header() {
 
         {/* «Compartir» no aparece: ninguna respuesta del backend trae un enlace público del evento. */}
         <div className="nv-page-actions">
-          <Button variant="secondary" href="/scanner">Abrir puerta</Button>
-          <Button href={`/events/${id}/datos`}>Editar evento</Button>
+          <Button variant="secondary" href={`/scanner?event=${encodeURIComponent(id)}`}>Abrir puerta</Button>
+          {current !== 'datos' && <Button href={`/events/${id}/datos`}>Editar evento</Button>}
         </div>
       </header>
     </>
@@ -100,7 +100,7 @@ function Body({ children }) {
 
   return (
     <>
-      <Header />
+      <Header current={current} />
       <div className="nv-event-tabs">
         <Tabs
           label="Secciones del evento"

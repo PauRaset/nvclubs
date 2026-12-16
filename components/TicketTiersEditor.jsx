@@ -1,6 +1,7 @@
 'use client';
 import { parsePriceInput, formatEUR } from '@/lib/price';
 import Switch from '@/components/Switch';
+import Menu from '@/components/ui/Menu';
 
 /* ====== Utilidades ====== */
 const normName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -80,6 +81,12 @@ export function serializeTiers(tiers) {
   });
 }
 
+/*
+ * Editor de tandas: una fila por tanda (nombre · precio · cantidad o «Sin límite» ·
+ * vendidas · incluye alcohol · Activa/Pausada · subir/bajar · menú ⋯).
+ * Controlado (value / onChange). Lo que se envía al backend sale de
+ * serializeTiers, que no cambia con el diseño.
+ */
 export default function TicketTiersEditor({ value = [], onChange, capacity, mode, minAge }) {
   const tiers = Array.isArray(value) ? value : [];
   const isEdit = mode === 'edit';
@@ -152,275 +159,145 @@ export default function TicketTiersEditor({ value = [], onChange, capacity, mode
   const overCapacity = cap > 0 && !anyUnlimited && totalQty > cap;
 
   return (
-    <div style={sx.wrap}>
-      <div style={sx.summary}>
-        Aforo configurado: {anyUnlimited ? 'sin límite' : `${totalQty} entradas`}
-        {minPrice !== null && <> · Desde {formatEUR(minPrice)}</>}
+    <div className="nv-tiers">
+      <div className="nv-tiers-summary">
+        <strong>Aforo {anyUnlimited ? 'sin límite' : totalQty}</strong>
+        {minPrice !== null && <span> · desde {formatEUR(minPrice)}</span>}
+        <span className="nv-muted"> · {tiers.length === 1 ? '1 tanda' : `${tiers.length} tandas`}</span>
       </div>
 
       {minorsCanBuy && (
-        <div role="note" style={sx.warnBox}>
+        <div role="note" className="nv-notice nv-notice-warn nv-small">
           Evento +16: marca «Incluye alcohol» en los tramos con consumición alcohólica.
           Los demás tramos los podrán comprar los menores de 16 y 17 años.
         </div>
       )}
 
       {overCapacity && (
-        <div role="status" style={sx.warnBox}>
+        <div role="status" className="nv-notice nv-notice-warn nv-small">
           Has configurado {totalQty} entradas en tandas, pero el aforo del evento es {cap}.
           Se venderán como máximo {cap}.
         </div>
       )}
 
-      <div style={sx.rows}>
+      <ul className="nv-tier-list">
         {tiers.map((t, idx) => {
+          const n = idx + 1;
           const locked = lockedOf(t);
           const hasSales = locked > 0;
           const unlimited = isUnlimited(t);
           const sold = soldOf(t);
           const label = tandaLabels[idx];
+          const paused = t.active === false;
+          const alcohol = t.containsAlcohol === true;
 
           return (
-            <div key={rowKey(t, idx)} style={sx.row(t.active === false)}>
-              <label style={{ ...sx.label, ...sx.colName }}>
-                <span style={sx.labelLine}>
-                  Nombre <span style={sx.req}>*</span>
-                  {label && <span style={sx.tandaBadge}>{label}</span>}
-                </span>
-                <input
-                  value={t.name ?? ''}
-                  onChange={e => patch(idx, { name: e.target.value })}
-                  placeholder="p.ej. General"
-                  maxLength={80}
-                  style={sx.input}
-                />
-                {isEdit && hasSales && (
-                  <span style={sx.helperText}>
+            <li key={rowKey(t, idx)} className={`nv-tier${paused ? ' is-paused' : ''}`}>
+              <div className="nv-tier-fields">
+                <div className="nv-tier-name">
+                  <input
+                    className="nv-input"
+                    value={t.name ?? ''}
+                    onChange={e => patch(idx, { name: e.target.value })}
+                    placeholder="Nombre, p. ej. General"
+                    maxLength={80}
+                    aria-label={`Nombre de la tanda ${n}`}
+                  />
+                  {label && <span className="nv-badge nv-badge-info nv-tier-seq">{label}</span>}
+                </div>
+                <div className="nv-tier-price">
+                  <input
+                    className="nv-input"
+                    type="text"
+                    inputMode="decimal"
+                    value={t.priceEUR ?? ''}
+                    onChange={e => patch(idx, { priceEUR: e.target.value })}
+                    placeholder="12,50"
+                    aria-label={`Precio de la tanda ${n} (€)`}
+                  />
+                  <span className="nv-input-suffix" aria-hidden="true">€</span>
+                </div>
+                <div className="nv-tier-qty">
+                  {unlimited ? (
+                    <input className="nv-input" type="text" value="Sin límite" disabled aria-label={`Cantidad de la tanda ${n}: sin límite`} />
+                  ) : (
+                    <input
+                      className="nv-input"
+                      type="number"
+                      min={locked}
+                      step="1"
+                      inputMode="numeric"
+                      value={t.quantity ?? ''}
+                      onChange={e => patch(idx, { quantity: e.target.value, _unlimited: false })}
+                      onBlur={() => onQtyBlur(idx)}
+                      placeholder="Cantidad"
+                      aria-label={`Cantidad de la tanda ${n}`}
+                    />
+                  )}
+                  <label className="nv-check">
+                    <input
+                      type="checkbox"
+                      checked={unlimited}
+                      onChange={e => toggleUnlimited(idx, e.target.checked)}
+                      aria-label={`Sin límite (tanda ${n})`}
+                    />
+                    <span aria-hidden="true">Sin límite</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="nv-tier-meta">
+                {isEdit && (
+                  <span className="nv-small nv-muted nv-num">
                     {unlimited ? `${sold} vendidas` : `${sold} de ${Number(t.quantity) || 0} vendidas`}
                   </span>
                 )}
-              </label>
-
-              <label style={{ ...sx.label, ...sx.colPrice }}>
-                Precio (€)
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={t.priceEUR ?? ''}
-                  onChange={e => patch(idx, { priceEUR: e.target.value })}
-                  placeholder="12,50"
-                  style={sx.input}
-                />
-              </label>
-
-              <div style={{ ...sx.label, ...sx.colQty }}>
-                Cantidad
-                {unlimited ? (
-                  <input type="text" value="Sin límite" disabled style={{ ...sx.input, opacity: .6 }} />
-                ) : (
-                  <input
-                    type="number"
-                    min={locked}
-                    step="1"
-                    inputMode="numeric"
-                    value={t.quantity ?? ''}
-                    onChange={e => patch(idx, { quantity: e.target.value, _unlimited: false })}
-                    onBlur={() => onQtyBlur(idx)}
-                    placeholder="100"
-                    style={sx.input}
+                <span className={`nv-tier-alcohol${minorsCanBuy && !alcohol ? ' is-warn' : ''}`}>
+                  <Switch
+                    checked={alcohol}
+                    onChange={(on) => patch(idx, { containsAlcohol: on })}
+                    ariaLabel={`Incluye alcohol (tanda ${n}). Los menores de 18 no podrán comprarla.`}
                   />
-                )}
-                {isZeroLimited(t) && (
-                  <span style={sx.warnText}>
-                    Con 0 entradas esta tanda no se venderá. Marca &apos;Sin límite&apos; si quieres venta ilimitada.
-                  </span>
-                )}
-                <label style={sx.checkLine}>
-                  <input
-                    type="checkbox"
-                    checked={unlimited}
-                    onChange={e => toggleUnlimited(idx, e.target.checked)}
+                  <span aria-hidden="true" className="nv-small">Incluye alcohol</span>
+                </span>
+                <span className={`nv-badge ${paused ? 'nv-badge-neutral' : 'nv-badge-success'}`}>{paused ? 'Pausada' : 'Activa'}</span>
+                <span className="nv-tier-actions">
+                  <button type="button" className="nv-icon-btn" onClick={() => move(idx, -1)} disabled={idx === 0} aria-label={`Subir la tanda ${n}`}>↑</button>
+                  <button type="button" className="nv-icon-btn" onClick={() => move(idx, 1)} disabled={idx === tiers.length - 1} aria-label={`Bajar la tanda ${n}`}>↓</button>
+                  <Menu
+                    label={`Más acciones de la tanda ${n}`}
+                    items={[
+                      { label: paused ? 'Reactivar venta' : 'Pausar venta', onSelect: () => patch(idx, { active: paused }) },
+                      {
+                        label: 'Eliminar',
+                        danger: true,
+                        onSelect: () => remove(idx),
+                        disabled: isEdit && hasSales,
+                        reason: 'Tiene entradas vendidas: no se puede eliminar. Puedes pausarla para dejar de venderla.',
+                      },
+                    ]}
                   />
-                  Sin límite
-                </label>
-              </div>
-
-              <div style={sx.actions}>
-                <button
-                  type="button"
-                  onClick={() => move(idx, -1)}
-                  disabled={idx === 0}
-                  title="Subir"
-                  aria-label="Subir"
-                  style={sx.iconBtn(idx === 0)}
-                >↑</button>
-                <button
-                  type="button"
-                  onClick={() => move(idx, 1)}
-                  disabled={idx === tiers.length - 1}
-                  title="Bajar"
-                  aria-label="Bajar"
-                  style={sx.iconBtn(idx === tiers.length - 1)}
-                >↓</button>
-                <button
-                  type="button"
-                  onClick={() => patch(idx, { active: t.active === false })}
-                  aria-pressed={t.active !== false}
-                  title="Pausa o reactiva la venta de esta tanda"
-                  style={sx.toggle(t.active !== false)}
-                >
-                  {t.active !== false ? 'Activa' : 'Pausada'}
-                </button>
-                {!(isEdit && hasSales) && (
-                  <button type="button" onClick={() => remove(idx)} style={sx.ghostDanger}>
-                    Eliminar
-                  </button>
-                )}
-              </div>
-
-              <div style={sx.alcohol(minorsCanBuy, t.containsAlcohol === true)}>
-                <Switch
-                  checked={t.containsAlcohol === true}
-                  onChange={(on) => patch(idx, { containsAlcohol: on })}
-                  label="Incluye alcohol"
-                />
-                <span style={minorsCanBuy ? sx.warnText : sx.helperText}>
-                  Los menores de 18 no podrán comprar este tramo.
                 </span>
               </div>
 
-              {isEdit && hasSales && (
-                <div style={{ ...sx.helperText, flexBasis: '100%' }}>
-                  No se puede eliminar una tanda con entradas vendidas. Puedes pausarla para dejar de venderla.
-                </div>
+              {isZeroLimited(t) && (
+                <p className="nv-small nv-tier-warn">
+                  Con 0 entradas esta tanda no se venderá. Marca «Sin límite» si quieres venta ilimitada.
+                </p>
               )}
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
 
-      <p style={sx.helperText}>
-        Repite el mismo nombre para crear tandas: se venderán en orden y, al
-        agotarse una, se activará la siguiente automáticamente.
+      <p className="nv-hint" style={{ margin: 0 }}>
+        Repite el mismo nombre para crear tandas: se venderán en orden y, al agotarse una, se activará la siguiente
+        automáticamente. «Incluye alcohol»: los menores de 18 no podrán comprar ese tramo.
       </p>
 
       <div>
-        <button type="button" onClick={addRow} style={sx.ghost}>+ Añadir tanda</button>
+        <button type="button" onClick={addRow} className="nv-btn nv-btn-secondary">+ Añadir tanda</button>
       </div>
     </div>
   );
 }
-
-/* ====== estilos inline (mismos tokens que EventForm) ====== */
-const sx = {
-  wrap: { display:'grid', gap:12 },
-  summary: {
-    padding:12,
-    borderRadius:14,
-    background:'rgba(255,255,255,0.03)',
-    border:'1px solid rgba(255,255,255,0.06)',
-    color:'#e5e7eb',
-    fontSize:14,
-    fontWeight:700,
-  },
-  warnBox: {
-    background:'rgba(250,204,21,0.06)',
-    border:'1px solid rgba(250,204,21,0.30)',
-    color:'#fde68a',
-    padding:12,
-    borderRadius:10,
-    fontSize:13,
-    lineHeight:1.55,
-  },
-  rows: { display:'grid', gap:10 },
-  row: (paused) => ({
-    display:'flex',
-    flexWrap:'wrap',
-    alignItems:'flex-start',
-    gap:12,
-    padding:12,
-    borderRadius:14,
-    border:'1px solid #243044',
-    background:'#0d1526',
-    opacity: paused ? .65 : 1,
-  }),
-  colName: { flex:'2 1 200px', minWidth:0 },
-  colPrice: { flex:'1 1 110px', minWidth:0 },
-  colQty: { flex:'1 1 150px', minWidth:0 },
-  label: { display:'grid', gap:6, fontSize:14 },
-  labelLine: { display:'flex', alignItems:'center', gap:6, flexWrap:'wrap' },
-  req: { color:'#00e5ff', fontWeight:800 },
-  input: {
-    width:'100%',
-    padding:'12px 14px',
-    borderRadius:12,
-    border:'1px solid #243044',
-    background:'#0b1220',
-    color:'#e5e7eb',
-    outline:'none',
-    minHeight:48,
-  },
-  checkLine: { display:'flex', alignItems:'center', gap:8, fontSize:13, color:'#cbd5e1', cursor:'pointer' },
-  tandaBadge: {
-    border:'1px solid rgba(0,229,255,0.18)',
-    background:'rgba(0,229,255,0.08)',
-    color:'#baf6ff',
-    padding:'2px 8px',
-    borderRadius:999,
-    fontSize:11,
-    fontWeight:800,
-  },
-  helperText: { opacity:.78, fontSize:12, color:'#94a3b8', margin:0, lineHeight:1.55 },
-  alcohol: (highlight, on) => ({
-    flexBasis:'100%',
-    display:'flex',
-    alignItems:'center',
-    flexWrap:'wrap',
-    gap:'6px 14px',
-    padding: highlight ? '10px 12px' : 0,
-    borderRadius:10,
-    border: highlight ? '1px solid ' + (on ? 'rgba(34,197,94,0.30)' : 'rgba(250,204,21,0.30)') : 0,
-    background: highlight ? (on ? 'rgba(34,197,94,0.06)' : 'rgba(250,204,21,0.06)') : 'transparent',
-  }),
-  warnText: { fontSize:12, color:'#fde68a', lineHeight:1.55 },
-  actions: { display:'flex', alignItems:'center', gap:6, alignSelf:'center', flexWrap:'wrap' },
-  iconBtn: (disabled) => ({
-    background:'#0b1220',
-    color:'#cbd5e1',
-    width:40,
-    height:40,
-    borderRadius:10,
-    fontWeight:800,
-    border:'1px solid #243044',
-    cursor: disabled ? 'not-allowed' : 'pointer',
-    opacity: disabled ? .4 : 1,
-  }),
-  toggle: (on) => ({
-    background: on ? '#08222a' : '#111827',
-    color: on ? '#c3f3fb' : '#94a3b8',
-    padding:'10px 12px',
-    borderRadius:999,
-    fontWeight:800,
-    border:'1px solid ' + (on ? '#00b9d1' : '#243044'),
-    cursor:'pointer',
-    minWidth:92,
-  }),
-  ghost: {
-    background:'#0d1526',
-    color:'#cbd5e1',
-    padding:'10px 12px',
-    borderRadius:10,
-    fontWeight:700,
-    border:'1px solid #243044',
-    cursor:'pointer',
-  },
-  ghostDanger: {
-    background:'#111827',
-    color:'#f87171',
-    padding:'10px 12px',
-    borderRadius:10,
-    fontWeight:800,
-    border:'1px solid #7f1d1d',
-    cursor:'pointer',
-  },
-};

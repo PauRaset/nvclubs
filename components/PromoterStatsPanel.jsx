@@ -1,11 +1,11 @@
 'use client';
 
 // Estadísticas de la lista de promotores de un evento: resumen, tabla por
-// promotor y exportación a CSV. Solo se muestra si la lista tiene promotores
-// o datos. Se recarga sola al guardar la lista (EventGuestListEditor) y con
+// promotor y exportación a CSV. Mientras carga, un esqueleto; sin datos, un
+// estado vacío; sin permiso (403/404), no se muestra. Se recarga sola al guardar la lista (EventGuestListEditor) y con
 // el botón "Actualizar" (durante la noche se mira en directo).
 import { useCallback, useEffect, useState } from 'react';
-import DataTable from '@/components/DataTable';
+import { EmptyState, ErrorState, Skeleton, Table } from '@/components/ui';
 import { toast } from '@/components/Toast';
 import { GUEST_LIST_SAVED_EVENT } from '@/components/EventGuestListEditor';
 import { getPromoterStats, downloadPromoterStatsCsv } from '@/lib/promotersApi';
@@ -111,15 +111,37 @@ export default function PromoterStatsPanel({ eventId }) {
   const general = stats?.totals?.general || {};
   const hasData = rows.length > 0 || Number(list.signedUp) > 0;
 
-  // Solo si el evento tiene lista con promotores o hay datos
-  if (state === 'loading' || state === 'hidden') return null;
-  if (state === 'ok' && !hasData) return null;
+  if (state === 'hidden') return null;
+
+  if (state === 'loading') {
+    return (
+      <section className="nv-card" aria-busy="true" aria-label="Cargando resultados por promotor" style={{ display: 'grid', gap: 16 }}>
+        <Skeleton width={220} height={20} />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: 12 }}>
+          {[0, 1, 2, 3].map((i) => <Skeleton key={i} height={72} radius={14} />)}
+        </div>
+        <Skeleton lines={3} height={16} />
+      </section>
+    );
+  }
+
+  if (state === 'ok' && !hasData) {
+    return (
+      <section className="nv-card" aria-labelledby="promoter-stats-title">
+        <h2 id="promoter-stats-title" className="nv-card-title">Resultados por promotor</h2>
+        <EmptyState
+          title="Aún no hay resultados"
+          description="Cuando la gente se apunte con el código de un promotor, aquí verás cuántos se han apuntado y cuántos han entrado."
+        />
+      </section>
+    );
+  }
 
   return (
     <section className="nv-card" aria-labelledby="promoter-stats-title" style={{ display: 'grid', gap: 18 }}>
       <div className="nv-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div style={{ minWidth: 0, flex: '1 1 320px' }}>
-          <h2 id="promoter-stats-title" className="nv-h3">Resultados por promotor</h2>
+          <h2 id="promoter-stats-title" className="nv-card-title">Resultados por promotor</h2>
           <p className="nv-small nv-muted" style={{ margin: '6px 0 0' }}>
             {updatedAt ? `Actualizado a las ${timeFmt.format(updatedAt)}. ` : ''}
             Los importes son orientativos: los calcula NightVibe con la modalidad de pago de cada promotor.
@@ -137,9 +159,7 @@ export default function PromoterStatsPanel({ eventId }) {
         </div>
       </div>
 
-      {state === 'error' && (
-        <div role="alert" className="nv-notice nv-notice-error">{error}</div>
-      )}
+      {state === 'error' && <ErrorState message={error} onRetry={() => load({ manual: true })} />}
 
       {state === 'ok' && (
         <>
@@ -155,7 +175,7 @@ export default function PromoterStatsPanel({ eventId }) {
             />
           </div>
 
-          <DataTable
+          <Table
             columns={COLUMNS}
             rows={rows}
             rowKey={(r) => r.promoterId}

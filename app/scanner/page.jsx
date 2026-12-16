@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ScannerCheckin from '@/components/ScannerCheckin';
 import { API_BASE } from '@/lib/apiBase';
-import { confirmDialog } from '@/components/Toast';
+import { confirmDialog, toast } from '@/components/Toast';
 
 const KEY_STORAGE = 'nv_scanner_key';
 const EVENT_STORAGE = 'nv_scanner_event';
@@ -52,6 +52,8 @@ export default function ScannerPage() {
   const [events, setEvents] = useState([]);
   const [eventsState, setEventsState] = useState('idle'); // idle | loading | ok | missing | unauthorized | error
   const [event, setEvent] = useState(null); // { _id, title } | null (null = sin evento fijado)
+  // ?event={id} (desde «Abrir puerta» del portal): se preselecciona cuando carga la lista.
+  const wantedEventRef = useRef('');
 
   const loadEvents = useCallback(async (scannerKey) => {
     setEventsState('loading');
@@ -73,23 +75,65 @@ export default function ScannerPage() {
     }
   }, [apiBase]);
 
-  // Arranque: clave desde ?k= o localStorage, y evento guardado.
+  /** Fija el evento (y lo recuerda en este móvil), como al elegirlo a mano. */
+  const pickEvent = useCallback((ev) => {
+    const id = String(ev._id);
+    lsSet(EVENT_STORAGE, id);
+    lsSet(EVENT_TITLE_STORAGE, ev.title || '');
+    setEvent({ _id: id, title: ev.title || '' });
+    setPhase('scan');
+  }, []);
+
+  /** Si se pidió ?event= y está en la lista de la puerta, lo fija. true si lo ha fijado. */
+  const applyWantedEvent = useCallback((list, wanted = wantedEventRef.current) => {
+    if (!wanted || !list) return false;
+    wantedEventRef.current = '';
+    // Ya aplicado: se quita de la dirección para que recargar no deshaga un cambio de evento hecho a mano.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('event')) {
+      url.searchParams.delete('event');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
+    const found = list.find((e) => String(e._id) === wanted);
+    if (found) { pickEvent(found); return true; }
+    toast.info('Ese evento no está disponible en la puerta ahora mismo. Elige uno de la lista.');
+    return false;
+  }, [pickEvent]);
+
+  // Arranque: clave desde ?k= o localStorage, evento pedido en ?event= y evento guardado.
   useEffect(() => {
     const url = new URL(window.location.href);
     const fromUrl = (url.searchParams.get('k') || '').trim();
+    const wanted = (url.searchParams.get('event') || '').trim();
     if (fromUrl) {
       // Clave nueva (posiblemente de otro club): el evento guardado ya no vale.
       if (fromUrl !== lsGet(KEY_STORAGE)) { lsDel(EVENT_STORAGE); lsDel(EVENT_TITLE_STORAGE); }
       lsSet(KEY_STORAGE, fromUrl);
       url.searchParams.delete('k');
+    }
+    // ?event= se quita de la dirección cuando ya se ha aplicado (applyWantedEvent).
+    wantedEventRef.current = wanted;
+    if (fromUrl) {
       window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     }
 
     const stored = fromUrl || lsGet(KEY_STORAGE);
+    // Sin clave: se pide (el evento pedido se aplica al guardarla).
     if (!stored) { setPhase('setup'); return; }
     setKey(stored);
 
     const savedId = lsGet(EVENT_STORAGE);
+
+    if (wanted && wanted !== savedId) {
+      // Evento pedido distinto del guardado: se espera a la lista para comprobarlo.
+      setPhase('events');
+      loadEvents(stored).then((list) => {
+        if (applyWantedEvent(list, wanted)) return;
+        const saved = savedId && list ? list.find((e) => String(e._id) === savedId) : null;
+        if (saved) pickEvent(saved);
+      });
+      return;
+    }
     if (!savedId) { setPhase('events'); loadEvents(stored); return; }
 
     // Hay evento guardado: lo usamos y refrescamos el título si la lista carga.
@@ -108,7 +152,7 @@ export default function ScannerPage() {
         setPhase('events');
       }
     });
-  }, [loadEvents]);
+  }, [loadEvents, applyWantedEvent, pickEvent]);
 
   const saveKey = (e) => {
     e.preventDefault();
@@ -120,7 +164,7 @@ export default function ScannerPage() {
     setKeyInput('');
     setEvent(null);
     setPhase('events');
-    loadEvents(k);
+    loadEvents(k).then(applyWantedEvent);
   };
 
   // Borra la clave de este móvil: hay que volver a pedirla al local. Se confirma
@@ -140,14 +184,6 @@ export default function ScannerPage() {
     setEvents([]);
     setEventsState('idle');
     setPhase('setup');
-  };
-
-  const pickEvent = (ev) => {
-    const id = String(ev._id);
-    lsSet(EVENT_STORAGE, id);
-    lsSet(EVENT_TITLE_STORAGE, ev.title || '');
-    setEvent({ _id: id, title: ev.title || '' });
-    setPhase('scan');
   };
 
   const skipEvent = () => {

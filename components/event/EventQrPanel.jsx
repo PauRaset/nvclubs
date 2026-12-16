@@ -1,11 +1,13 @@
 'use client';
 // Pestaña QR de la ficha del evento: el mismo bloque que había en /events/[id]
 // (GET /api/events/:id/qr, dibujo local, copiar, descargar y rotar).
+// «Copiar código del QR» copia qrPayload (NV_EVENT:id:token): no es un enlace web.
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { toast, confirmDialog } from '@/components/Toast';
 import { API_BASE } from '@/lib/apiBase';
 import { apiJson } from '@/components/event/apiJson';
+import { Button, Card, ErrorState, Skeleton } from '@/components/ui';
 
 export default function EventQrPanel({ id }) {
   const [copied, setCopied] = useState(false);
@@ -23,10 +25,10 @@ export default function EventQrPanel({ id }) {
     try {
       await navigator.clipboard.writeText(qrPayload);
       setCopied(true);
-      toast.success('Payload del QR copiado.');
+      toast.success('Código del QR copiado.');
       setTimeout(() => setCopied(false), 1800);
     } catch (_) {
-      toast.error('No se pudo copiar el payload.');
+      toast.error('No se ha podido copiar el código.');
     }
   }
 
@@ -92,167 +94,72 @@ export default function EventQrPanel({ id }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  const panelStyle = {
-    background: 'var(--nv-surface)',
-    border: '1px solid rgba(255,255,255,0.06)',
-    borderRadius: 22,
-    padding: 20,
-    boxShadow: '0 14px 40px rgba(0,0,0,0.20)',
-  };
-
-  const primaryBtn = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 46,
-    padding: '0 16px',
-    borderRadius: 14,
-    background: '#00e5ff',
-    color: '#001018',
-    fontWeight: 800,
-    textDecoration: 'none',
-    border: '1px solid #00d4eb',
-    cursor: 'pointer',
-    boxShadow: '0 12px 32px rgba(0,229,255,0.22)',
-    whiteSpace: 'nowrap',
-  };
-
-  const ghostBtn = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 44,
-    padding: '0 14px',
-    borderRadius: 12,
-    border: '1px solid rgba(255,255,255,0.12)',
-    background: 'rgba(255,255,255,0.03)',
-    color: '#e5e7eb',
-    textDecoration: 'none',
-    cursor: 'pointer',
-    fontWeight: 700,
-  };
+  const ready = qr.status === 'ok';
 
   return (
-    <section style={{ ...panelStyle, maxWidth: 560 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 14 }}>
-        <div>
-          <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: '-0.02em' }}>QR del evento</div>
-          <div style={{ color: '#94a3b8', fontSize: 14, marginTop: 6, lineHeight: 1.6 }}>
-            Este QR ya queda preparado para descargar, imprimir o usarlo como base en misiones y accesos.
-          </div>
-        </div>
-      </div>
-
-      <div
-        style={{
-          padding: 16,
-          borderRadius: 18,
-          background: 'linear-gradient(135deg, rgba(255,255,255,0.03), rgba(0,229,255,0.05))',
-          border: '1px solid rgba(255,255,255,0.08)',
-          display: 'grid',
-          gap: 14,
-        }}
-      >
-        <div
-          style={{
-            width: '100%',
-            aspectRatio: '1 / 1',
-            borderRadius: 18,
-            background: '#fff',
-            overflow: 'hidden',
-            display: 'grid',
-            placeItems: 'center',
-          }}
-        >
+    <Card
+      title="QR del evento"
+      subtitle="Para imprimir en la entrada o en la barra: la gente lo escanea con la app de NightVibe."
+    >
+      <div className="nv-qr-layout">
+        <div className="nv-qr-box" aria-busy={qr.status === 'loading'}>
           {qrImageUrl ? (
-            <img src={qrImageUrl} alt="QR evento" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={qrImageUrl} alt="QR del evento" />
           ) : qr.status === 'loading' ? (
-            <div style={{ color: '#111827', fontWeight: 700 }}>Cargando QR…</div>
-          ) : (
-            <div style={{ color: '#991b1b', fontWeight: 700, padding: 20, textAlign: 'center', lineHeight: 1.5 }}>
-              {qr.error}
-              {qr.status === 'error' && (
-                <div style={{ marginTop: 12 }}>
-                  <button type="button" onClick={() => loadQr()} style={{ ...ghostBtn, color: '#111827', borderColor: 'rgba(0,0,0,0.2)' }}>
-                    Reintentar
-                  </button>
-                </div>
-              )}
+            <Skeleton width="100%" height="100%" radius={0} />
+          ) : null}
+        </div>
+
+        <div className="nv-form-grid">
+          {qr.status === 'error' && <ErrorState message={qr.error} onRetry={() => loadQr()} />}
+          {qr.status === 'forbidden' && <div role="alert" className="nv-notice nv-notice-warn">{qr.error}</div>}
+
+          <div className="nv-qr-actions">
+            {/* Descargar: enlace con download al PNG dibujado en el navegador. */}
+            <a
+              href={qrImageUrl || undefined}
+              download={`nightvibe-qr-${id}.png`}
+              aria-disabled={!qrImageUrl}
+              className={`nv-btn nv-btn-primary nv-btn-block${qrImageUrl ? '' : ' is-disabled'}`}
+            >
+              Descargar QR
+            </a>
+            <Button variant="secondary" block onClick={copyQrPayload} disabled={!qrPayload}>
+              {copied ? 'Copiado' : 'Copiar código del QR'}
+            </Button>
+          </div>
+
+          <p className="nv-hint" style={{ margin: 0 }}>
+            El QR se dibuja en tu navegador: su código no se envía a ningún servicio externo.
+          </p>
+
+          <details className="nv-details">
+            <summary>Detalles técnicos</summary>
+            <div className="nv-details-body">
+              <div>
+                <div className="nv-label">Token QR</div>
+                <div className="nv-code">{ready ? qr.qrToken || '—' : qr.status === 'loading' ? 'Cargando…' : 'No disponible'}</div>
+              </div>
+              <div>
+                <div className="nv-label">Payload</div>
+                <div className="nv-code">{qrPayload || (qr.status === 'loading' ? 'Cargando…' : 'No disponible')}</div>
+              </div>
+            </div>
+          </details>
+
+          {qr.status !== 'forbidden' && (
+            <div className="nv-qr-danger">
+              <p className="nv-small nv-muted" style={{ margin: 0 }}>
+                ¿Se ha compartido donde no debía? Genera uno nuevo: el anterior dejará de funcionar al instante.
+              </p>
+              <Button variant="danger" onClick={rotateQr} disabled={rotating || qr.status === 'loading'} loading={rotating}>
+                {rotating ? 'Generando…' : 'Generar un QR nuevo'}
+              </Button>
             </div>
           )}
         </div>
-
-        <div>
-          <div style={{ color: '#94a3b8', fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Token QR</div>
-          <div style={{ color: '#e5e7eb', fontSize: 13, lineHeight: 1.55, wordBreak: 'break-all' }}>
-            {qr.status === 'ok' ? qr.qrToken || '—' : qr.status === 'loading' ? 'Cargando…' : 'No disponible'}
-          </div>
-        </div>
-
-        <div>
-          <div style={{ color: '#94a3b8', fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Payload actual</div>
-          <div style={{ color: '#cbd5e1', fontSize: 13, lineHeight: 1.55, wordBreak: 'break-all' }}>
-            {qrPayload || (qr.status === 'loading' ? 'Cargando…' : 'No disponible')}
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <button
-            type="button"
-            onClick={copyQrPayload}
-            disabled={!qrPayload}
-            style={{ ...ghostBtn, opacity: qrPayload ? 1 : 0.45, cursor: qrPayload ? 'pointer' : 'not-allowed' }}
-          >
-            {copied ? 'Copiado' : 'Copiar payload'}
-          </button>
-          <a
-            href={qrImageUrl || undefined}
-            download={`nightvibe-qr-${id}.png`}
-            aria-disabled={!qrImageUrl}
-            style={{
-              ...primaryBtn,
-              opacity: qrImageUrl ? 1 : 0.45,
-              pointerEvents: qrImageUrl ? 'auto' : 'none',
-            }}
-          >
-            Descargar QR
-          </a>
-        </div>
-
-        <div
-          style={{
-            padding: 12,
-            borderRadius: 14,
-            background: 'rgba(0,229,255,0.06)',
-            border: '1px solid rgba(0,229,255,0.12)',
-            color: '#cbd5e1',
-            fontSize: 13,
-            lineHeight: 1.55,
-          }}
-        >
-          Este QR se dibuja en tu navegador: el <strong>qrToken</strong> no se envía a ningún servicio externo.
-          Si el QR se ha compartido donde no debía, genera uno nuevo: el anterior dejará de funcionar al instante.
-        </div>
-
-        {qr.status !== 'forbidden' && (
-          <button
-            type="button"
-            onClick={rotateQr}
-            disabled={rotating || qr.status === 'loading'}
-            style={{
-              ...ghostBtn,
-              width: '100%',
-              color: '#fda4af',
-              borderColor: 'rgba(244,63,94,0.32)',
-              background: 'rgba(244,63,94,0.08)',
-              opacity: rotating || qr.status === 'loading' ? 0.55 : 1,
-              cursor: rotating || qr.status === 'loading' ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {rotating ? 'Generando…' : 'Generar un QR nuevo'}
-          </button>
-        )}
       </div>
-    </section>
+    </Card>
   );
 }
