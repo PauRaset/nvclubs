@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 
 export const metadata = {
   title: {
-    default: "NightVibe · Panel de Clubs",
-    template: "%s · NightVibe",
+    default: "NightVibe Clubs",
+    template: "%s · NightVibe Clubs",
   },
   description:
     "Panel de gestión para clubs de NightVibe: eventos, entradas, cobros con Stripe, check-in QR, promociones y estadísticas.",
@@ -43,7 +43,7 @@ export const viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover', // soporte para notches
-  themeColor: '#070b14',
+  themeColor: '#0A0C12',
 };
 
 export default function RootLayout({ children }) {
