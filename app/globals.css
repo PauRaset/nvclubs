@@ -1204,3 +1204,22 @@ body[data-nv-bottom-nav]:has(.nv-savebar) { --nv-env-badge-bottom: calc(var(--nv
 @media (min-width: 900px) {
   body[data-nv-bottom-nav]:has(.nv-savebar) { --nv-env-badge-bottom: 84px; }
 }
+
+/* Entradas (solo lectura) */
+.nv-tier-ro-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.nv-tier-ro {
+  display: grid; gap: 6px 12px; align-items: center; padding: 12px 14px;
+  grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name price" "sold badge" "qty qty";
+  border: 1px solid var(--nv-border); border-radius: 12px; background: var(--nv-input); font-variant-numeric: tabular-nums;
+}
+.nv-tier-ro.is-paused { opacity: .7; }
+.nv-tier-ro-name { grid-area: name; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.nv-tier-ro-price { grid-area: price; font-weight: 800; text-align: right; }
+.nv-tier-ro-qty { grid-area: qty; color: var(--nv-muted); font-size: var(--nv-fs-sm); }
+.nv-tier-ro-sold { grid-area: sold; color: var(--nv-text-2); font-size: var(--nv-fs-sm); }
+.nv-tier-ro > .nv-badge { grid-area: badge; justify-self: end; }
+@media (min-width: 700px) {
+  .nv-tier-ro { grid-template-columns: minmax(0, 2fr) 90px 110px minmax(0, 1.2fr) 90px; grid-template-areas: "name price qty sold badge"; }
+  .nv-tier-ro-qty { color: var(--nv-text-2); }
+}
+
