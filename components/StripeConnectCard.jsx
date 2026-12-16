@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { getStripeStatus, startOnboarding, stripeAccountState } from '@/lib/clubsApi';
+import { getStripeStatus, getStripeLoginLink, startOnboarding, stripeAccountState } from '@/lib/clubsApi';
 
 export default function StripeConnectCard({ clubId }) {
   const [loading, setLoading] = useState(false);
@@ -29,6 +29,25 @@ export default function StripeConnectCard({ clubId }) {
       window.location.href = url;
     } catch (e) {
       setError(e.message || 'No se pudo iniciar onboarding');
+      setLoading(false);
+    }
+  }
+
+  // Panel de Stripe (antes estaba en Inicio). Igual que allí: si no hay enlace al
+  // panel, se abre el alta.
+  async function handleOpenDashboard() {
+    try {
+      setLoading(true);
+      setError('');
+      let url = '';
+      try {
+        url = (await getStripeLoginLink(clubId))?.url || '';
+      } catch {}
+      if (!url) url = (await startOnboarding(clubId))?.url || '';
+      if (!url) throw new Error('No se pudo abrir el panel de Stripe.');
+      window.location.href = url;
+    } catch (e) {
+      setError(e.message || 'No se pudo abrir el panel de Stripe.');
       setLoading(false);
     }
   }
@@ -79,9 +98,14 @@ export default function StripeConnectCard({ clubId }) {
           )}
 
           {accountState === 'ready' && (
-            <p className="nv-small nv-muted">
-              Payouts: habilitados ✅
-            </p>
+            <>
+              <p className="nv-small nv-muted">
+                Payouts: habilitados ✅
+              </p>
+              <button onClick={handleOpenDashboard} className="nv-btn nv-btn-secondary" disabled={loading}>
+                Abrir panel de Stripe
+              </button>
+            </>
           )}
         </>
       )}
