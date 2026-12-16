@@ -338,9 +338,25 @@ function DashboardInner() {
   const totalUpcomingEvents = upcomingEventsData.length;
   const totalTickets = Number(ordersSummary?.totalTickets || 0);
   const totalOrders = Number(ordersSummary?.count || 0);
-  const totalRevenueCents = Number(ordersSummary?.totalCents || 0);
+  // Ingresos: solo pedidos pagados (excluye pendientes, reembolsados, cancelados,
+  // fallidos y caducados) y descontando reembolsos parciales (refundedCents).
+  // El backend calcula totalCents con todos los estados, por eso se suma aquí.
+  const totalRevenueCents = useMemo(() => {
+    const orders = Array.isArray(ordersSummary?.orders) ? ordersSummary.orders : [];
+    return orders.reduce((acc, order) => {
+      if (order?.status !== 'paid') return acc;
+      const itemsCents = (Array.isArray(order.items) ? order.items : []).reduce(
+        (sum, it) => sum + (Number(it?.unitAmount) || 0) * (Number(it?.qty) || 0),
+        0
+      );
+      const refunded = Number(order.refundedCents) || 0;
+      return acc + Math.max(0, itemsCents - refunded);
+    }, 0);
+  }, [ordersSummary]);
   const totalRevenueEUR = totalRevenueCents / 100;
-  const stripeNet = Number(stripeSummary?.net || 0);
+  // /stripe/summary responde { connected, totals: { gross, fees, net, count } } en céntimos (o totals: null).
+  const stripeNet = Number(stripeSummary?.totals?.net || 0) / 100;
+  const stripeGross = Number(stripeSummary?.totals?.gross || 0) / 100;
   const referralClicks = Number(referralsSummary?.totalClicks || 0);
   const referralUniqueClicks = Number(referralsSummary?.totalUniqueClicks || 0);
   const topReferralEvent = referralsSummary?.topEvents?.[0] || null;
@@ -360,10 +376,10 @@ function DashboardInner() {
     {
       label: 'Ingresos',
       value: metricsLoading ? '...' : formatEUR(totalRevenueEUR),
-      helper: 'Volumen bruto de pedidos',
+      helper: 'Pedidos pagados (sin reembolsos)',
     },
     {
-      label: 'Asistencias',
+      label: 'Marcados como Voy',
       value: metricsLoading ? '...' : String(totalAttendees),
       helper: 'Usuarios marcados como asistentes',
     },
@@ -794,7 +810,7 @@ function DashboardInner() {
                 <div>• Conectada: {status?.connected ? 'Sí' : 'No'}</div>
                 <div>• Payouts: {status?.payouts_enabled ? 'Activos' : 'Pendientes'}</div>
                 <div>• Datos enviados: {status?.details_submitted ? 'Sí' : 'No'}</div>
-                <div>• Bruto 30 días: {metricsLoading ? '...' : formatEUR(Number(stripeSummary?.gross || 0))}</div>
+                <div>• Bruto 30 días: {metricsLoading ? '...' : formatEUR(stripeGross)}</div>
                 <div>• Neto 30 días: {metricsLoading ? '...' : formatEUR(stripeNet)}</div>
               </div>
 
