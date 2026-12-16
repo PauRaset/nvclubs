@@ -495,6 +495,10 @@ export default function ContentPage() {
   const [onlyAiApproved, setOnlyAiApproved] = useState(false);
   // Aprobadas por la IA (últimos 7 días) cuando la pestaña activa no es la de aprobadas.
   const [aiApprovedWeekFetched, setAiApprovedWeekFetched] = useState(null);
+  // Recuento de las pestañas que no están abiertas ({ pending?, approved?, rejected? }).
+  const [otherStatusCounts, setOtherStatusCounts] = useState({});
+  // Se incrementa tras aprobar/rechazar/borrar/actualizar para volver a contar.
+  const [countsTick, setCountsTick] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -595,17 +599,20 @@ export default function ContentPage() {
     };
   }, [loading, events, selectedEventId, statusFilter]);
 
+  // La pestaña abierta se cuenta sobre lo cargado; las otras dos, con el
+  // recuento por evento de otherStatusCounts (antes salían siempre a 0).
   const counts = useMemo(() => {
-    const pending = photos.filter((p) => p.status === 'pending').length;
-    const approved = photos.filter((p) => p.status === 'approved').length;
-    const rejected = photos.filter((p) => p.status === 'rejected').length;
+    const countOf = (status) =>
+      status === statusFilter
+        ? photos.filter((p) => p.status === status).length
+        : otherStatusCounts[status];
     return {
       total: photos.length,
-      pending,
-      approved,
-      rejected,
+      pending: countOf('pending'),
+      approved: countOf('approved'),
+      rejected: countOf('rejected'),
     };
-  }, [photos]);
+  }, [photos, statusFilter, otherStatusCounts]);
 
   const isApprovedTab = statusFilter === 'approved';
 
@@ -616,34 +623,50 @@ export default function ContentPage() {
 
   const filterActive = isApprovedTab ? onlyAiApproved : onlyNeedsReview;
 
+  // Pestañas no abiertas: una petición por evento y estado (nunca por foto).
+  // La de aprobadas también da el recuento de «aprobadas por la IA».
   useEffect(() => {
-    if (loading || isApprovedTab) return;
+    if (loading) return;
     let cancelled = false;
     const targetEvents =
       selectedEventId === 'all'
         ? events
         : events.filter((event) => (event._id || event.id) === selectedEventId);
+    const otherStatuses = ['pending', 'approved', 'rejected'].filter((st) => st !== statusFilter);
+
+    setOtherStatusCounts({});
 
     (async () => {
-      const lists = await Promise.all(
-        targetEvents.map(async (event) => {
-          const eventId = event._id || event.id;
-          if (!eventId) return [];
-          try {
-            const data = await apiJson(`${API_BASE}/api/events/${eventId}/photos/moderation?status=approved`);
-            return Array.isArray(data?.photos) ? data.photos : [];
-          } catch {
-            return [];
-          }
+      const perStatus = await Promise.all(
+        otherStatuses.map(async (status) => {
+          const lists = await Promise.all(
+            targetEvents.map(async (event) => {
+              const eventId = event._id || event.id;
+              if (!eventId) return [];
+              try {
+                const data = await apiJson(`${API_BASE}/api/events/${eventId}/photos/moderation?status=${status}`);
+                return Array.isArray(data?.photos) ? data.photos : [];
+              } catch {
+                return [];
+              }
+            })
+          );
+          return [status, lists.flat()];
         })
       );
-      if (!cancelled) setAiApprovedWeekFetched(countAiApprovedSince(lists.flat()));
+      if (cancelled) return;
+      const next = {};
+      for (const [status, list] of perStatus) {
+        next[status] = list.length;
+        if (status === 'approved') setAiApprovedWeekFetched(countAiApprovedSince(list));
+      }
+      setOtherStatusCounts(next);
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [loading, events, selectedEventId, isApprovedTab]);
+  }, [loading, events, selectedEventId, statusFilter, countsTick]);
 
   // En la pestaña de aprobadas se cuenta sobre lo ya cargado.
   const aiApprovedWeek = isApprovedTab ? countAiApprovedSince(photos) : aiApprovedWeekFetched;
@@ -702,6 +725,7 @@ export default function ContentPage() {
       setPhotos(merged);
     } finally {
       setPhotosLoading(false);
+      setCountsTick((t) => t + 1);
     }
   }
 
@@ -955,15 +979,15 @@ export default function ContentPage() {
             </article>
             <article style={panelStyle}>
               <div style={{ color: '#94a3b8', fontSize: 13, marginBottom: 10 }}>Pendientes</div>
-              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.pending}</div>
+              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.pending ?? '…'}</div>
             </article>
             <article style={panelStyle}>
               <div style={{ color: '#94a3b8', fontSize: 13, marginBottom: 10 }}>Aprobadas</div>
-              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.approved}</div>
+              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.approved ?? '…'}</div>
             </article>
             <article style={panelStyle}>
               <div style={{ color: '#94a3b8', fontSize: 13, marginBottom: 10 }}>Rechazadas</div>
-              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.rejected}</div>
+              <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>{counts.rejected ?? '…'}</div>
             </article>
           </section>
 

@@ -228,7 +228,9 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
       setLoadingPhotos(true);
       const r = await fetchEventPhotos(id);
       if (r.ok) {
-        const list = Array.isArray(r.data) ? r.data.map(p => (typeof p === 'string' ? { url: p } : p)) : [];
+        // El backend responde { photos: [...] } (antes se esperaba un array suelto).
+        const raw = Array.isArray(r.data) ? r.data : Array.isArray(r.data?.photos) ? r.data.photos : [];
+        const list = raw.map(p => (typeof p === 'string' ? { url: p } : p));
         setPhotos(list);
       }
       setLoadingPhotos(false);
@@ -378,20 +380,34 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
 
     const saved = res.data;
 
-    // Subida de imagen si se seleccionó
+    // Subida de imagen si se seleccionó. El backend devuelve `_id` (no `id`).
     if (imageFile) {
+      let imageOk = false;
+      const targetId = saved?._id || saved?.id || initial?._id || initial?.id;
       try {
-        const cropped = await cropTo800x450(imageFile);
-        const targetId = saved?.id || saved?._raw?._id || initial?._id || initial?.id;
-        const up = await uploadEventImage(targetId, cropped);
-        if (!up.ok) {
-          setMsg('');
-          setFormError(`Evento guardado, pero la imagen falló (HTTP ${up.status})`);
+        if (targetId) {
+          const cropped = await cropTo800x450(imageFile);
+          const up = await uploadEventImage(targetId, cropped);
+          imageOk = up.ok;
         }
       } catch (err) {
         console.error(err);
+      }
+
+      if (!imageOk) {
         setMsg('');
-        setFormError('Evento guardado, pero no se pudo procesar la imagen.');
+        setSaving(false);
+        if (mode === 'create') {
+          // Se lleva al usuario a la ficha del evento (allí puede subir la portada).
+          toast.error('El evento se ha creado, pero la portada no se ha podido subir. Súbela desde aquí.', { duration: 8000 });
+          if (onSaved) onSaved(saved);
+        } else {
+          // Ya está en la ficha: se queda aquí con el aviso, sin redirigir.
+          const text = 'Los cambios se han guardado, pero la portada no se ha podido subir. Vuelve a intentarlo.';
+          setFormError(text);
+          toast.error(text, { duration: 8000 });
+        }
+        return;
       }
     }
 
@@ -410,7 +426,11 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
     const photo = photos[idx];
     setDeletingIdx(idx);
     try {
-      const r = await deleteEventPhoto(id, { url: photo?.url, idx });
+      if (!photo?.photoId && !photo?.url) {
+        toast.error('No se ha podido identificar la foto. Recarga la página.');
+        return;
+      }
+      const r = await deleteEventPhoto(id, { photoId: photo.photoId, url: photo.url });
       if (r.ok) {
         setPhotos(prev => prev.filter((_, i) => i !== idx));
         toast.success('Foto eliminada.');

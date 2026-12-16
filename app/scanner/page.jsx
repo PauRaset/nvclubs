@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import ScannerCheckin from '@/components/ScannerCheckin';
 import { API_BASE } from '@/lib/apiBase';
+import { confirmDialog } from '@/components/Toast';
 
 const KEY_STORAGE = 'nv_scanner_key';
 const EVENT_STORAGE = 'nv_scanner_event';
@@ -60,7 +61,6 @@ export default function ScannerPage() {
       if (r.status === 401 || r.status === 403) { setEventsState('unauthorized'); return null; }
       if (!r.ok) { setEventsState('error'); return null; }
       const data = await r.json().catch(() => null);
-      console.log('NVS eventos recibidos', data);
       // Formato real: { ok: true, events: [...] }. Se acepta también un array directo.
       const list = Array.isArray(data) ? data : Array.isArray(data?.events) ? data.events : null;
       if (!list || data?.ok === false) { setEventsState('error'); return null; }
@@ -123,7 +123,17 @@ export default function ScannerPage() {
     loadEvents(k);
   };
 
-  const changeKey = () => {
+  // Borra la clave de este móvil: hay que volver a pedirla al local. Se confirma
+  // antes porque el enlace está junto a otros botones y un toque sin querer la perdía.
+  const changeKey = async () => {
+    const ok = await confirmDialog({
+      title: '¿Cambiar la clave del escáner?',
+      message: 'Se borrará la clave de este móvil y tendrás que volver a pegarla (pídesela al responsable del local).',
+      confirmText: 'Borrar clave',
+      cancelText: 'Seguir escaneando',
+      danger: true,
+    });
+    if (!ok) return;
     lsDel(KEY_STORAGE); lsDel(EVENT_STORAGE); lsDel(EVENT_TITLE_STORAGE);
     setKey('');
     setEvent(null);

@@ -1,9 +1,9 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { getUser, setSession } from '@/lib/apiClient';
+import { getUser, setSession, clearSession } from '@/lib/apiClient';
 import { getMe, updateMe, uploadAvatar } from '@/lib/userApi';
 import TopNav from '@/components/TopNav';
-import { toast } from '@/components/Toast';
+import { toast, confirmDialog } from '@/components/Toast';
 
 function normalizeInstagram(input) {
   if (!input) return { handle: '', url: '' };
@@ -161,12 +161,10 @@ export default function ProfilePage() {
       return;
     }
 
+    let avatarFailed = false;
     if (avatarFile) {
-      const up = await uploadAvatar(avatarFile);
-      if (!up.ok) {
-        setSaving(false);
-        setNotice(up.data?.message || `Perfil guardado; avatar falló (HTTP ${up.status})`);
-      }
+      const up = await uploadAvatar(avatarFile).catch(() => ({ ok: false }));
+      avatarFailed = !up.ok;
     }
 
     const r2 = await getMe();
@@ -191,30 +189,30 @@ export default function ProfilePage() {
     }
 
     setSaving(false);
+    if (avatarFailed) {
+      // Los datos sí se guardaron; la foto no. No se dice «Perfil actualizado».
+      const text = 'Tus datos se han guardado, pero la foto de perfil no se ha podido subir. Vuelve a intentarlo.';
+      setNotice(text);
+      toast.error(text);
+      return;
+    }
     setNotice('✅ Perfil actualizado');
     toast.success('Perfil actualizado correctamente.');
   }
 
+  // Igual que en Ajustes: confirmación y clearSession() (borra TODAS las claves de sesión).
   async function onLogout() {
     if (loggingOut) return;
+    const ok = await confirmDialog({
+      title: 'Cerrar sesión',
+      message: 'Se cerrará la sesión en este dispositivo.',
+      confirmText: 'Cerrar sesión',
+    });
+    if (!ok) return;
     setLoggingOut(true);
     setNotice('Cerrando sesión...');
-
-    try {
-      try {
-        setSession('', null);
-      } catch {}
-      try {
-        localStorage.removeItem('nv_token');
-        localStorage.removeItem('nv_user');
-        localStorage.removeItem('user');
-      } catch {}
-      try {
-        sessionStorage.clear();
-      } catch {}
-    } finally {
-      window.location.href = '/login';
-    }
+    clearSession();
+    window.location.href = '/login';
   }
 
   if (loading) {

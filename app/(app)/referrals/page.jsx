@@ -70,7 +70,8 @@ function extractClubId(payload) {
 }
 
 async function resolveCurrentClubId() {
-  const attempts = ['/api/clubs/me', '/api/auth/me'];
+  // /api/clubs/me no existe en el backend (siempre 404): se usa /api/auth/me directamente.
+  const attempts = ['/api/auth/me'];
   let lastError = null;
 
   for (const path of attempts) {

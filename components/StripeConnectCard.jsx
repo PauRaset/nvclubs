@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { getStripeStatus, startOnboarding } from '@/lib/clubsApi';
+import { getStripeStatus, startOnboarding, stripeAccountState } from '@/lib/clubsApi';
 
 export default function StripeConnectCard({ clubId }) {
   const [loading, setLoading] = useState(false);
@@ -33,7 +33,13 @@ export default function StripeConnectCard({ clubId }) {
     }
   }
 
-  const connected = !!status?.connected;
+  // 'none' | 'incomplete' | 'ready': «Cuenta conectada» solo si Stripe ya deja cobrar y pagar.
+  const accountState = stripeAccountState(status);
+  const BADGE = {
+    ready: { className: 'nv-badge-success', label: 'Cuenta conectada' },
+    incomplete: { className: 'nv-badge-warn', label: 'Alta incompleta' },
+    none: { className: 'nv-badge-warn', label: 'Cuenta no conectada' },
+  }[accountState];
 
   return (
     <div className="nv-card-soft" style={{ display: 'grid', gap: 10 }}>
@@ -42,11 +48,22 @@ export default function StripeConnectCard({ clubId }) {
 
       {status && (
         <>
-          <span className={`nv-badge ${connected ? 'nv-badge-success' : 'nv-badge-warn'}`}>
-            {connected ? 'Cuenta conectada' : 'Cuenta no conectada'}
-          </span>
+          <span className={`nv-badge ${BADGE.className}`}>{BADGE.label}</span>
 
-          {!connected && (
+          {accountState === 'incomplete' && (
+            <>
+              <p className="nv-small nv-muted" style={{ margin: 0 }}>
+                Stripe todavía no te deja {!status.charges_enabled && !status.payouts_enabled
+                  ? 'cobrar ni recibir pagos'
+                  : !status.charges_enabled ? 'cobrar' : 'recibir pagos'}. Termina el alta para poder vender entradas.
+              </p>
+              <button onClick={handleOnboard} className="nv-btn nv-btn-primary" disabled={loading}>
+                Completar en Stripe
+              </button>
+            </>
+          )}
+
+          {accountState === 'none' && (
             <>
               {status.requirements?.currently_due?.length ? (
                 <ul className="nv-small nv-muted" style={{ margin: '4px 0', paddingLeft: 18 }}>
@@ -61,9 +78,9 @@ export default function StripeConnectCard({ clubId }) {
             </>
           )}
 
-          {connected && (
+          {accountState === 'ready' && (
             <p className="nv-small nv-muted">
-              Payouts: {status.payouts_enabled ? 'habilitados ✅' : 'pendientes ⏳'}
+              Payouts: habilitados ✅
             </p>
           )}
         </>
