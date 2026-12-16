@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState, Suspense } from 'react';
+import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { fetchEvents } from '@/lib/eventsApi';
 import { API_BASE } from '@/lib/apiBase';
+import { stripeAccountState } from '@/lib/clubsApi';
+import { toast } from '@/components/Toast';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,6 +84,9 @@ function normalizeEventsPayload(payload) {
 function DashboardInner() {
   const sp = useSearchParams();
   const clubIdFromQuery = useMemo(() => sp.get('club') || '', [sp]);
+  // Stripe devuelve aquí tras el alta: ?onboarding=return (terminado o no) o =refresh (enlace caducado).
+  const onboardingParam = sp.get('onboarding') || '';
+  const onboardingToastShown = useRef(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -267,6 +272,29 @@ function DashboardInner() {
       cancelled = true;
     };
   }, [effectiveClubId]);
+
+  // Vuelta del alta de Stripe: un aviso con el resultado y se quita ?onboarding de la URL.
+  useEffect(() => {
+    if (!onboardingParam || onboardingToastShown.current) return;
+    if (onboardingParam === 'return' && !status) return; // esperar al estado de la cuenta
+    onboardingToastShown.current = true;
+
+    if (onboardingParam === 'refresh') {
+      toast.error('El enlace de Stripe ha caducado. Vuelve a pulsar «Completar en Stripe» en Ajustes.', { duration: 8000 });
+    } else if (stripeAccountState(status) === 'ready') {
+      toast.success('Stripe conectado: ya puedes cobrar tus entradas.', { duration: 6000 });
+    } else {
+      toast.error('El alta en Stripe aún no está completa. Termínala con «Completar en Stripe» en Ajustes.', { duration: 8000 });
+    }
+
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('onboarding');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    } catch {}
+  }, [onboardingParam, status]);
+
+  const stripeState = stripeAccountState(status);
 
   async function openStripeDashboard() {
     if (!effectiveClubId) return;
@@ -688,9 +716,11 @@ function DashboardInner() {
               <div style={infoBox}>
                 <div style={{ fontWeight: 800, marginBottom: 4 }}>Stripe</div>
                 <div>
-                  {status?.connected
+                  {stripeState === 'ready'
                     ? 'Cuenta conectada correctamente.'
-                    : 'Cuenta todavía no conectada o pendiente de onboarding.'}
+                    : stripeState === 'incomplete'
+                      ? 'Alta incompleta: Stripe todavía no te deja cobrar o recibir pagos.'
+                      : 'Cuenta todavía no conectada o pendiente de onboarding.'}
                 </div>
               </div>
 
@@ -797,10 +827,10 @@ function DashboardInner() {
             <div style={{ display: 'grid', gap: 12 }}>
               <div style={infoBox}>
                 <div style={{ fontWeight: 800, marginBottom: 6 }}>
-                  {status?.connected ? 'Cuenta conectada' : 'Onboarding pendiente'}
+                  {stripeState === 'ready' ? 'Cuenta conectada' : stripeState === 'incomplete' ? 'Alta incompleta' : 'Onboarding pendiente'}
                 </div>
                 <div>
-                  {status?.connected
+                  {stripeState === 'ready'
                     ? 'Ya puedes consultar ventas, pagos y transferencias desde Stripe.'
                     : 'Completa la configuración para empezar a cobrar correctamente tus eventos.'}
                 </div>
@@ -818,9 +848,9 @@ function DashboardInner() {
                 {busy ? 'Abriendo…' : 'Abrir panel de Stripe'}
               </button>
 
-              {status && !status.connected && (
+              {status && stripeState !== 'ready' && (
                 <button onClick={openStripeDashboard} style={secondaryBtn} disabled={!effectiveClubId || busy}>
-                  {busy ? 'Abriendo…' : 'Completar onboarding'}
+                  {busy ? 'Abriendo…' : 'Completar en Stripe'}
                 </button>
               )}
             </div>
