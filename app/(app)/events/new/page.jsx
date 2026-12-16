@@ -8,16 +8,12 @@ export default function NewEventPage() {
   const router = useRouter();
 
   const pageStyle = {
-    padding: '28px 24px 44px',
-    color: '#e5e7eb',
-    background:
-      'radial-gradient(circle at top, rgba(0,229,255,0.08), transparent 0 24%), var(--nv-bg)',
-    minHeight: '100vh',
+    // El fondo, el padding y el ancho máximo los pone el AppShell.
+    color: 'var(--nv-text)',
   };
 
   const shellStyle = {
     width: '100%',
-    maxWidth: 1280,
     margin: '0 auto',
     display: 'grid',
     gap: 22,
@@ -88,7 +84,7 @@ export default function NewEventPage() {
 
   return (
     <RequireClub>
-      <main style={pageStyle}>
+      <div style={pageStyle}>
         <div style={shellStyle}>
           <section style={heroStyle}>
             <div>
@@ -164,7 +160,7 @@ export default function NewEventPage() {
             />
           </section>
         </div>
-      </main>
+      </div>
     </RequireClub>
   );
 }

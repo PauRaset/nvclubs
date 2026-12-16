@@ -180,15 +180,12 @@ function serializeLevelForSave(level, form) {
 // Estilos (estética del portal)
 // ---------------------------------------------------------------------------
 const pageStyle = {
-  padding: '28px 24px 44px',
-  color: '#e5e7eb',
-  background: 'radial-gradient(circle at top, rgba(0,229,255,0.08), transparent 0 24%), var(--nv-bg)',
-  minHeight: '100vh',
+  // El fondo, el padding y el ancho máximo los pone el AppShell.
+  color: 'var(--nv-text)',
 };
 
 const shellStyle = {
   width: '100%',
-  maxWidth: 1080,
   margin: '0 auto',
   display: 'grid',
   gap: 22,
@@ -969,7 +966,7 @@ export default function PromotionDetailPage() {
   if (loading) {
     return (
       <RequireClub>
-        <main style={pageStyle}>
+        <div style={pageStyle}>
           <div style={shellStyle}>
             <section style={{ ...panelStyle, display: 'grid', gap: 12 }}>
               <div className="nv-skeleton nv-skeleton-line lg" style={{ width: '40%' }} />
@@ -977,7 +974,7 @@ export default function PromotionDetailPage() {
               <div className="nv-skeleton" style={{ height: 120, borderRadius: 14 }} />
             </section>
           </div>
-        </main>
+        </div>
       </RequireClub>
     );
   }
@@ -985,7 +982,7 @@ export default function PromotionDetailPage() {
   if (!level) {
     return (
       <RequireClub>
-        <main style={pageStyle}>
+        <div style={pageStyle}>
           <div style={shellStyle}>
             {notice && (
               <section style={{ ...panelStyle, border: '1px solid rgba(244,63,94,0.32)', background: 'rgba(244,63,94,0.08)', color: '#ffe4e6' }}>
@@ -1002,7 +999,7 @@ export default function PromotionDetailPage() {
               </div>
             </section>
           </div>
-        </main>
+        </div>
       </RequireClub>
     );
   }
@@ -1012,7 +1009,7 @@ export default function PromotionDetailPage() {
 
   return (
     <RequireClub>
-      <main style={pageStyle}>
+      <div style={pageStyle}>
         <div style={shellStyle}>
           <section style={heroStyle}>
             <div>
@@ -1283,7 +1280,7 @@ export default function PromotionDetailPage() {
             </div>
           )}
         </div>
-      </main>
+      </div>
     </RequireClub>
   );
 }

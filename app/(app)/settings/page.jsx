@@ -62,7 +62,7 @@ function SettingsInner() {
   }
 
   return (
-    <main className="nv-page">
+    <div className="nv-page">
       <div className="nv-shell">
         <section className="nv-hero">
           <div className="nv-badge">Configuración</div>
@@ -163,7 +163,7 @@ function SettingsInner() {
           </>
         )}
       </div>
-    </main>
+    </div>
   );
 }
 
