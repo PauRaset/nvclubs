@@ -16,9 +16,9 @@ import { Button, Card, ErrorState, PageHeader, Skeleton, Tabs } from '@/componen
 export const dynamic = 'force-dynamic';
 
 const SECTIONS = [
-  { value: 'perfil', label: 'Perfil del club' },
+  { value: 'perfil', label: 'Perfil' },
   { value: 'cobros', label: 'Cobros' },
-  { value: 'puerta', label: 'Acceso a la puerta' },
+  { value: 'puerta', label: 'Puerta' },
   { value: 'sesion', label: 'Sesión' },
 ];
 const isSection = (v) => SECTIONS.some((s) => s.value === v);

@@ -1,27 +1,25 @@
 'use client';
 // Pestaña Resumen de la ficha del evento.
 //
-// Datos: el evento (ya cargado por el layout), los pedidos del club
-// (GET /api/clubs/:id/orders; el backend no filtra por evento, así que se
-// filtran aquí por eventId) y las estadísticas de la lista de promotores
-// (GET /api/clubs/:id/promoters/stats?eventId=…: apuntados por promotor).
-// Nunca se muestran el email ni el teléfono de los compradores.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+// Datos (components/event/useEventSales): el evento (ya cargado por el layout),
+// los pedidos del club filtrados por evento, las estadísticas de la lista por
+// promotor y la configuración de la lista. Todos los cálculos, en
+// lib/eventMetrics.js. Nunca se muestran el email ni el teléfono de los compradores.
+import { useMemo } from 'react';
 import { useEventDetail } from '@/components/event/EventContext';
-import { getOrders } from '@/lib/clubsApi';
-import { getClubId, getPromoterStats } from '@/lib/promotersApi';
+import useEventSales from '@/components/event/useEventSales';
+import PromoterListSales from '@/components/event/PromoterListSales';
 import { formatEUR } from '@/lib/price';
 import {
   attendeesCount,
   dailySales,
-  eventCapacity,
+  eventSales,
+  isFreeListOrder,
+  listWasActive,
   orderGrossCents,
   orderLabel,
   orderNetCents,
-  ordersForEvent,
-  ordersList,
-  salesTotals,
-  tierRows,
+  salesTierRows,
   timeAgo,
 } from '@/lib/eventMetrics';
 import {
@@ -41,19 +39,6 @@ const eur = (cents) => formatEUR(Math.round(Number(cents) || 0) / 100);
 const dayFmt = new Intl.DateTimeFormat('es-ES', { day: 'numeric' });
 const dayLongFmt = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
 const plural = (n, one, many) => `${intFmt(n)} ${n === 1 ? one : many}`;
-
-async function loadSummary(id) {
-  const clubId = await getClubId();
-  const [ordersData, stats] = await Promise.all([
-    getOrders(clubId),
-    // Sin lista o sin permiso (403/404): simplemente no hay datos de promotores.
-    getPromoterStats(id).catch((err) => {
-      if (err?.status === 403 || err?.status === 404) return null;
-      throw err;
-    }),
-  ]);
-  return { orders: ordersForEvent(ordersList(ordersData), id), stats };
-}
 
 /* ---------------------------------- Bloques ---------------------------------- */
 
@@ -81,23 +66,18 @@ function SalesChart({ orders }) {
   );
 }
 
-function TiersTable({ event, orders }) {
-  const rows = tierRows(event, orders);
+function TiersBlock({ event, orders }) {
+  const { rows, total } = salesTierRows(event, orders);
   if (!rows.length) {
-    const { sold, capacity } = eventCapacity(event);
     return (
-      <Card title="Entradas por tanda">
-        <p className="nv-small nv-muted" style={{ margin: 0 }}>
-          {event?.accessType === 'free_open'
-            ? 'Entrada libre: este evento no vende entradas.'
-            : `Este evento no tiene tandas. ${capacity ? `Vendidas: ${intFmt(sold)} de ${intFmt(capacity)}.` : `Vendidas: ${intFmt(sold)}.`}`}
-        </p>
-      </Card>
+      <p className="nv-small nv-muted" style={{ margin: 0 }}>
+        {event?.accessType === 'free_open' ? 'Entrada libre: este evento no vende entradas.' : 'Aún no hay entradas vendidas.'}
+      </p>
     );
   }
   const columns = [
     { key: 'name', label: 'Tanda', align: 'wrap', render: (r) => <strong>{r.name}</strong> },
-    { key: 'price', label: 'Precio', align: 'num', render: (r) => (r.priceEUR > 0 ? formatEUR(r.priceEUR) : 'Gratis') },
+    { key: 'price', label: 'Precio', align: 'num', render: (r) => (r.priceEUR === null ? '—' : r.priceEUR > 0 ? formatEUR(r.priceEUR) : 'Gratis') },
     {
       key: 'sold',
       label: 'Vendidas',
@@ -108,15 +88,64 @@ function TiersTable({ event, orders }) {
             <span className="nv-num">{intFmt(r.sold)}/{intFmt(r.quantity)}</span>
           </div>
         ) : (
-          <span className="nv-num">{intFmt(r.sold)} <span className="nv-muted">(sin límite)</span></span>
+          <span className="nv-num">{intFmt(r.sold)}{r.status ? <span className="nv-muted"> (sin límite)</span> : null}</span>
         ),
     },
     { key: 'cents', label: 'Ingresos', align: 'num', render: (r) => eur(r.cents) },
-    { key: 'status', label: 'Estado', render: (r) => <Badge tone={r.status.tone}>{r.status.label}</Badge> },
+    { key: 'status', label: 'Estado', render: (r) => (r.status ? <Badge tone={r.status.tone}>{r.status.label}</Badge> : null) },
   ];
+  const footer = {
+    name: <strong>Total tandas</strong>,
+    sold: <strong className="nv-num">{intFmt(total.sold)}</strong>,
+    cents: <strong>{eur(total.cents)}</strong>,
+  };
   return (
-    <Card title="Entradas por tanda" padding="none">
-      <Table columns={columns} rows={rows} rowKey={(r) => r.id} caption="Entradas por tanda" />
+    <>
+      <div className="nv-only-desktop">
+        <Table columns={columns} rows={rows} rowKey={(r) => r.id} footer={footer} caption="Ventas por tanda" />
+      </div>
+      {/* Móvil: una fila apilada por tanda, con los ingresos siempre a la vista */}
+      <ul className="nv-only-mobile nv-sales-list" aria-label="Ventas por tanda">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <span className="nv-sales-list-main">
+              <strong>{r.name}{r.status && r.status.label !== 'A la venta' ? <span className="nv-muted"> · {r.status.label}</span> : null}</strong>
+              <span className="nv-small nv-muted">
+                {r.priceEUR === null ? '' : `${r.priceEUR > 0 ? formatEUR(r.priceEUR) : 'Gratis'} · `}
+                {r.quantity ? `${intFmt(r.sold)} de ${intFmt(r.quantity)} vendidas` : `${intFmt(r.sold)} vendidas`}
+              </span>
+              {r.quantity ? <ProgressBar value={r.sold} max={r.quantity} showValue={false} ariaLabel={`Vendidas de ${r.name}`} /> : null}
+            </span>
+            <span className="nv-sales-list-value">{eur(r.cents)}</span>
+          </li>
+        ))}
+        <li className="is-total">
+          <span className="nv-sales-list-main">
+            <strong>Total tandas</strong>
+            <span className="nv-small nv-muted">{intFmt(total.sold)} vendidas</span>
+          </span>
+          <span className="nv-sales-list-value">{eur(total.cents)}</span>
+        </li>
+      </ul>
+    </>
+  );
+}
+
+function SalesCard({ event, sales }) {
+  const { orders, stats, guestList } = sales;
+  const showList = listWasActive(guestList || event?.guestList, stats, orders);
+  return (
+    <Card title="Ventas" padding="none">
+      <section className="nv-sales-block" aria-labelledby="ventas-tandas">
+        <h3 id="ventas-tandas" className="nv-sales-block-title">Tandas</h3>
+        <TiersBlock event={event} orders={orders} />
+      </section>
+      {showList && (
+        <section className="nv-sales-block" aria-labelledby="ventas-lista">
+          <h3 id="ventas-lista" className="nv-sales-block-title">Lista de promotores</h3>
+          <PromoterListSales stats={stats} orders={orders} guestList={guestList || event?.guestList} />
+        </section>
+      )}
     </Card>
   );
 }
@@ -153,7 +182,8 @@ function TopPromoters({ id, stats }) {
 // Pedidos que se enseñan: pagados y reembolsados (no los pendientes, caducados o fallidos).
 const SHOWN_STATUSES = new Set(['paid', 'refunded']);
 
-function LatestOrders({ orders }) {
+function LatestOrders({ orders, stats }) {
+  const names = new Map((Array.isArray(stats?.rows) ? stats.rows : []).map((r) => [String(r.promoterId), r.name]));
   const latest = orders
     .filter((o) => SHOWN_STATUSES.has(o?.status))
     .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
@@ -170,7 +200,7 @@ function LatestOrders({ orders }) {
             return (
               <li key={o._id} className={refunded ? 'is-refunded' : undefined}>
                 <span className="nv-mini-main">
-                  <strong>{orderLabel(o)}</strong>
+                  <strong>{orderLabel(o, names.get(String(o.promoterId || '')))}</strong>
                   <span className="nv-mini-sub">
                     {timeAgo(o.createdAt)}
                     {refunded && ' · Reembolsado'}
@@ -178,7 +208,7 @@ function LatestOrders({ orders }) {
                   </span>
                 </span>
                 <span className="nv-mini-value">
-                  {refunded ? <s>{eur(orderGrossCents(o))}</s> : eur(orderNetCents(o))}
+                  {refunded ? <s>{eur(orderGrossCents(o))}</s> : isFreeListOrder(o) ? 'Gratis' : eur(orderNetCents(o))}
                 </span>
               </li>
             );
@@ -213,36 +243,26 @@ function SummarySkeleton() {
 
 export default function EventSummaryTab() {
   const { id, event } = useEventDetail();
-  const [state, setState] = useState({ status: 'loading', data: null, error: '' });
+  const sales = useEventSales(id);
 
-  const load = useCallback(async () => {
-    if (!id) return;
-    setState((s) => ({ ...s, status: 'loading', error: '' }));
-    try {
-      setState({ status: 'ok', data: await loadSummary(id), error: '' });
-    } catch (e) {
-      setState({ status: 'error', data: null, error: e?.message || 'No se han podido cargar las ventas.' });
-    }
-  }, [id]);
+  if (!event || (sales.status === 'loading' && !sales.data)) return <SummarySkeleton />;
 
-  useEffect(() => { load(); }, [load]);
-
-  if (!event || (state.status === 'loading' && !state.data)) return <SummarySkeleton />;
-
-  if (state.status === 'error') {
+  if (sales.status === 'error') {
     return (
       <div className="nv-card">
-        <ErrorState message={state.error} onRetry={load} />
+        <ErrorState message={sales.error} onRetry={sales.reload} />
       </div>
     );
   }
 
-  const { orders, stats } = state.data;
-  const totals = salesTotals(orders);
-  const { sold, capacity } = eventCapacity(event);
-  const listEnabled = event?.guestList?.enabled === true;
+  const { orders, stats, guestList } = sales.data;
+  const gl = guestList || event?.guestList || null;
+  const totals = eventSales(event, orders, { listConsumesCapacity: gl?.consumesEventCapacity !== false && !!guestList });
+  const { sold, capacity } = totals;
+  const listEnabled = gl?.enabled === true;
   const signedUp = Number(stats?.totals?.list?.signedUp) || 0;
   const hasSales = orders.some((o) => SHOWN_STATUSES.has(o?.status));
+  const listDetail = totals.listInCapacity > 0 ? `Incluye ${intFmt(totals.listInCapacity)} de lista` : '';
 
   return (
     <div className="nv-summary">
@@ -250,7 +270,7 @@ export default function EventSummaryTab() {
         <Kpi
           label="Ingresos para el club"
           value={eur(totals.cents)}
-          detail={`${plural(totals.tickets, 'entrada', 'entradas')} · ${plural(totals.orders, 'pedido', 'pedidos')}`}
+          detail={`${plural(totals.tickets, 'entrada', 'entradas')} · ${intFmt(totals.listPaid)} de lista`}
         />
         <div className="nv-kpi">
           <div className="nv-kpi-label">Aforo</div>
@@ -262,8 +282,9 @@ export default function EventSummaryTab() {
             <div style={{ marginTop: 10 }}>
               <ProgressBar value={sold} max={capacity} showValue={false} ariaLabel="Aforo vendido" />
             </div>
-          ) : (
-            <div className="nv-kpi-help">Sin límite de aforo</div>
+          ) : null}
+          {(listDetail || !capacity) && (
+            <div className="nv-kpi-help">{[!capacity ? 'Sin límite de aforo' : '', listDetail].filter(Boolean).join(' · ')}</div>
           )}
         </div>
         <Kpi
@@ -286,11 +307,11 @@ export default function EventSummaryTab() {
               />
             </div>
           )}
-          <TiersTable event={event} orders={orders} />
+          <SalesCard event={event} sales={sales.data} />
         </div>
         <aside className="nv-summary-side" aria-label="Promotores y pedidos">
           <TopPromoters id={id} stats={stats} />
-          <LatestOrders orders={orders} />
+          <LatestOrders orders={orders} stats={stats} />
         </aside>
       </div>
     </div>

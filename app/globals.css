@@ -1528,3 +1528,27 @@ body:has(.nv-info[open]) .nv-env-badge { display: none; }
   .nv-avatar-xl { width: 72px; height: 72px; font-size: 28px; }
   .nv-door-key-value { flex-basis: 100%; }
 }
+
+/* Ventas de la ficha: bloques Tandas y Lista de promotores */
+.nv-sales-block { display: grid; gap: 10px; padding: 0 0 4px; }
+.nv-sales-block + .nv-sales-block { border-top: 1px solid var(--nv-border); padding-top: 16px; }
+.nv-sales-block-title { margin: 0; padding: 0 16px; font-size: var(--nv-fs-sm); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--nv-muted); }
+.nv-sales-block > .nv-small { padding: 0 16px 16px; }
+.nv-sales-block .nv-table tfoot td { border-top: 1px solid var(--nv-border-strong, rgba(255,255,255,0.16)); }
+.nv-promoter-cell { overflow-wrap: anywhere; }
+.nv-list-ro-hint { margin: 0; padding: 12px 16px 16px; }
+.nv-sales-list { list-style: none; margin: 0; padding: 0 16px 8px; display: grid; }
+.nv-sales-list li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--nv-border); }
+.nv-sales-list li:first-child { border-top: 0; padding-top: 4px; }
+.nv-sales-list li.is-total { border-top: 1px solid var(--nv-border-strong, rgba(255,255,255,0.16)); }
+.nv-sales-list-main { display: grid; gap: 4px; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.nv-sales-list-main .nv-progress { margin-top: 4px; }
+.nv-sales-list-value { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nv-only-mobile { display: none; }
+@media (max-width: 640px) {
+  .nv-only-desktop { display: none; }
+  .nv-only-mobile { display: grid; }
+}
+@media (max-width: 640px) {
+  .nv-settings-tabs .nv-tab { flex: 1 1 0; justify-content: center; padding: 0 6px; }
+}
