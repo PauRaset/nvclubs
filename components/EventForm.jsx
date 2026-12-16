@@ -228,7 +228,9 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
       setLoadingPhotos(true);
       const r = await fetchEventPhotos(id);
       if (r.ok) {
-        const list = Array.isArray(r.data) ? r.data.map(p => (typeof p === 'string' ? { url: p } : p)) : [];
+        // El backend responde { photos: [...] } (antes se esperaba un array suelto).
+        const raw = Array.isArray(r.data) ? r.data : Array.isArray(r.data?.photos) ? r.data.photos : [];
+        const list = raw.map(p => (typeof p === 'string' ? { url: p } : p));
         setPhotos(list);
       }
       setLoadingPhotos(false);
@@ -424,7 +426,11 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
     const photo = photos[idx];
     setDeletingIdx(idx);
     try {
-      const r = await deleteEventPhoto(id, { url: photo?.url, idx });
+      if (!photo?.photoId && !photo?.url) {
+        toast.error('No se ha podido identificar la foto. Recarga la página.');
+        return;
+      }
+      const r = await deleteEventPhoto(id, { photoId: photo.photoId, url: photo.url });
       if (r.ok) {
         setPhotos(prev => prev.filter((_, i) => i !== idx));
         toast.success('Foto eliminada.');
