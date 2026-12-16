@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import ScannerCheckin from '@/components/ScannerCheckin';
 import { API_BASE } from '@/lib/apiBase';
 import { confirmDialog, toast } from '@/components/Toast';
+import { clubSessionState } from '@/lib/session';
 
 const KEY_STORAGE = 'nv_scanner_key';
 const EVENT_STORAGE = 'nv_scanner_event';
@@ -198,35 +199,45 @@ export default function ScannerPage() {
     loadEvents(key);
   };
 
-  const ready = phase === 'scan' && !!key;
+  // ✕: con sesión de club vuelve al panel; sin ella, a elegir evento (nunca al login).
+  const exitScanner = () => {
+    if (clubSessionState() === 'ok') window.location.assign('/dashboard');
+    else changeEvent();
+  };
+
+  if (phase === 'scan' && key) {
+    return (
+      <ScannerCheckin
+        backendBase={backend}
+        scannerKey={key}
+        eventId={event?._id || ''}
+        eventTitle={event ? event.title || 'Evento seleccionado' : ''}
+        onChangeKey={changeKey}
+        onChangeEvent={changeEvent}
+        onExit={exitScanner}
+      />
+    );
+  }
 
   return (
-    <main className="nv-page">
-      <div className="nv-shell" style={{ maxWidth: 720 }}>
-        <div className="nv-row" style={{ justifyContent: 'space-between' }}>
-          <a href="/dashboard" className="nv-link-accent">← Volver al panel</a>
-          <span className={`nv-badge ${ready ? 'nv-badge-success' : 'nv-badge-warn'}`}>
-            {ready ? 'Escáner listo' : key ? 'Elige evento' : 'Falta clave de escáner'}
-          </span>
-        </div>
+    <main className="nvs-setup">
+      <div className="nvs-setup-inner">
+        <header className="nvs-setup-head">
+          <span className="nvs-brand" aria-hidden="true">NightVibe</span>
+          <h1 className="nvs-setup-title">{phase === 'setup' ? 'Puerta' : '¿Qué evento vas a escanear?'}</h1>
+          {phase === 'setup' && (
+            <p className="nvs-setup-lead">Para validar entradas con este móvil, pega la clave que te ha dado el local.</p>
+          )}
+        </header>
 
-        <section className="nv-hero">
-          <div className="nv-badge">Control de acceso</div>
-          <h1 className="nv-h1" style={{ marginTop: 14 }}>Escáner de entradas</h1>
-          <p className="nv-lead" style={{ marginTop: 12 }}>
-            Apunta la cámara al código QR de la entrada para validar el acceso en tiempo real.
-          </p>
-        </section>
-
-        {phase === 'loading' && (
-          <div className="nv-card" style={{ padding: 14 }}>Cargando…</div>
-        )}
+        {phase === 'loading' && <div className="nvs-card is-muted">Cargando…</div>}
 
         {phase === 'setup' && (
-          <form className="nv-card" style={{ padding: 18, display: 'grid', gap: 12 }} onSubmit={saveKey}>
-            <label htmlFor="scanner-key" style={{ fontWeight: 700 }}>Clave del escáner</label>
+          <form className="nvs-card" onSubmit={saveKey}>
+            <label htmlFor="scanner-key" className="nvs-label">Clave de la puerta</label>
             <input
               id="scanner-key"
+              className="nv-input nvs-input"
               type="text"
               value={keyInput}
               onChange={(e) => setKeyInput(e.target.value)}
@@ -234,119 +245,60 @@ export default function ScannerPage() {
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
-              style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #334155', background: '#0b0f19', color: '#e5e7eb', fontSize: 16 }}
             />
-            <p style={{ margin: 0, fontSize: 14, opacity: 0.8 }}>
-              Pide la clave al responsable del local. La encontrará en Ajustes del panel.
-            </p>
-            <div>
-              <button
-                type="submit"
-                disabled={!keyInput.trim()}
-                style={{ padding: '10px 16px', borderRadius: 10, background: '#0ea5e9', color: '#001015', border: 0, fontWeight: 900, opacity: keyInput.trim() ? 1 : 0.6 }}
-              >
-                Guardar
-              </button>
-            </div>
+            <p className="nvs-help">Si no la tienes, pídesela al responsable del local.</p>
+            <button type="submit" className="nvs-big-btn is-brand" disabled={!keyInput.trim()}>
+              Empezar
+            </button>
           </form>
         )}
 
         {phase === 'events' && (
-          <div className="nv-card" style={{ padding: 18, display: 'grid', gap: 12 }}>
-            <div style={{ fontWeight: 800 }}>¿Qué evento vas a escanear?</div>
-
-            {eventsState === 'loading' && <div style={{ opacity: 0.8 }}>Cargando eventos…</div>}
+          <div className="nvs-list">
+            {eventsState === 'loading' && (
+              <>
+                <div className="nvs-card is-skeleton" aria-hidden="true" />
+                <div className="nvs-card is-skeleton" aria-hidden="true" />
+              </>
+            )}
 
             {eventsState === 'ok' && events.length === 0 && (
-              <div style={{ opacity: 0.8 }}>No hay eventos vigentes para este local.</div>
+              <div className="nvs-card is-muted">Hoy no hay eventos abiertos en este local.</div>
             )}
 
-            {eventsState === 'ok' && events.length > 0 && (
-              <div style={{ display: 'grid', gap: 8 }}>
-                {events.map((ev) => (
-                  <button
-                    key={ev._id}
-                    type="button"
-                    onClick={() => pickEvent(ev)}
-                    style={{ textAlign: 'left', padding: '12px 14px', borderRadius: 10, border: '1px solid #334155', background: '#0b0f19', color: '#e5e7eb', cursor: 'pointer' }}
-                  >
-                    <div style={{ fontWeight: 800 }}>{ev.title || 'Evento sin título'}</div>
-                    {ev.startAt && (
-                      <div style={{ fontSize: 13, opacity: 0.75, marginTop: 2 }}>
-                        {fmtRange(ev.startAt, ev.endAt)}
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
+            {eventsState === 'ok' && events.map((ev) => (
+              <button key={ev._id} type="button" className="nvs-card nvs-event-card" onClick={() => pickEvent(ev)}>
+                <span className="nvs-event-card-title">{ev.title || 'Evento sin título'}</span>
+                {ev.startAt && <span className="nvs-event-card-date">{fmtRange(ev.startAt, ev.endAt)}</span>}
+                <span className="nvs-event-card-go" aria-hidden="true">→</span>
+              </button>
+            ))}
 
             {eventsState === 'missing' && (
-              <div style={{ padding: 12, borderRadius: 10, border: '1px dashed #f59e0b', fontSize: 14 }}>
-                Pendiente de endpoint: el servidor todavía no ofrece la lista de eventos
-                (GET /api/checkin/events). Puedes escanear sin evento fijado.
-              </div>
+              <div className="nvs-card is-muted">Este local todavía no puede elegir evento. Puedes escanear igualmente.</div>
             )}
 
             {eventsState === 'unauthorized' && (
-              <div style={{ padding: 12, borderRadius: 10, border: '1px solid #ef4444', fontSize: 14 }}>
-                La clave no es válida o se ha regenerado. Pide la clave actual al responsable del local.
+              <div className="nvs-card is-danger" role="alert">
+                Esta clave ya no vale. Pide la clave nueva al responsable del local.
               </div>
             )}
 
             {eventsState === 'error' && (
-              <div style={{ padding: 12, borderRadius: 10, border: '1px solid #ef4444', fontSize: 14 }}>
-                No se pudieron cargar los eventos. Comprueba la conexión.{' '}
-                <button type="button" onClick={() => loadEvents(key)} className="nv-link-accent" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }}>
-                  Reintentar
-                </button>
+              <div className="nvs-card is-danger" role="alert">
+                No se han podido cargar los eventos. Revisa la conexión.
+                <button type="button" className="nvs-big-btn is-ghost" onClick={() => loadEvents(key)}>Reintentar</button>
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-              {(eventsState === 'missing' || eventsState === 'error') && (
-                <button
-                  type="button"
-                  onClick={skipEvent}
-                  style={{ padding: '8px 12px', borderRadius: 8, background: '#f59e0b', color: '#001015', border: 0, fontWeight: 800 }}
-                >
-                  Escanear sin evento fijado
-                </button>
-              )}
-              <button type="button" onClick={changeKey} style={{ background: 'none', border: 0, padding: 0, fontSize: 13, opacity: 0.7, textDecoration: 'underline', color: 'inherit', cursor: 'pointer' }}>
-                Cambiar clave
+            {(eventsState === 'missing' || eventsState === 'error') && (
+              <button type="button" className="nvs-big-btn is-ghost" onClick={skipEvent}>
+                Escanear sin elegir evento
               </button>
-            </div>
+            )}
+
+            <button type="button" className="nvs-link" onClick={changeKey}>Cambiar clave</button>
           </div>
-        )}
-
-        {phase === 'scan' && key && (
-          <>
-            <div className="nv-card" style={{ padding: '10px 14px', marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <div style={{ fontWeight: 800, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {event
-                  ? <>Escaneando: {event.title || 'evento seleccionado'}</>
-                  : <span style={{ color: '#f59e0b' }}>Sin evento fijado</span>}
-              </div>
-              <button
-                type="button"
-                onClick={changeEvent}
-                style={{ padding: '4px 10px', borderRadius: 8, border: '1px solid #334155', background: 'transparent', color: 'inherit', fontSize: 13, cursor: 'pointer' }}
-              >
-                {event ? 'Cambiar evento' : 'Elegir evento'}
-              </button>
-            </div>
-
-            <div className="nv-card" style={{ padding: 14 }}>
-              <ScannerCheckin backendBase={backend} scannerKey={key} eventId={event?._id || ''} onChangeKey={changeKey} />
-            </div>
-
-            <div style={{ marginTop: 10, textAlign: 'right' }}>
-              <button type="button" onClick={changeKey} style={{ background: 'none', border: 0, padding: 0, fontSize: 13, opacity: 0.6, textDecoration: 'underline', color: 'inherit', cursor: 'pointer' }}>
-                Cambiar clave
-              </button>
-            </div>
-          </>
         )}
       </div>
     </main>

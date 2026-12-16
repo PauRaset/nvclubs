@@ -90,10 +90,13 @@ const TONES = {
   error: { bg: '#b91c1c', fg: '#ffffff', icon: 'cross' }, // rojo
   // Problema de red o del servidor: NO es un QR malo. Gris, icono propio y se reintenta.
   offline: { bg: '#475569', fg: '#ffffff', icon: 'offline' },
+  // QR incompleto: gris como los problemas que no son culpa de la entrada, pero
+  // se comporta como un error (no se reintenta la misma lectura).
+  neutral: { bg: '#475569', fg: '#ffffff', icon: 'cross' },
 };
 
 // Vibración por tono: toque corto, dos toques, uno largo.
-const VIBRATION = { ok: 80, warn: [120, 100, 120], error: 600, offline: [60, 80, 60, 80, 60] };
+const VIBRATION = { ok: 80, warn: [120, 100, 120], error: 600, neutral: 600, offline: [60, 80, 60, 80, 60] };
 
 const AUTO_RESUME_MS = 2000;
 // Sin respuesta del servidor en este tiempo: pantalla «Sin conexión».
@@ -125,7 +128,7 @@ const REASONS = {
   rate_limited:  { tone: 'error', title: 'DEMASIADO RÁPIDO', detail: () => 'Espera un momento' },
   unauthorized:  { tone: 'error', title: 'CLAVE NO VÁLIDA',  detail: () => 'Pide una clave nueva al local' },
   cancelled:     { tone: 'error', title: 'ANULADA',          detail: () => 'El titular canceló esta reserva' },
-  bad_request:   { tone: 'error', title: 'QR INCOMPLETO',    detail: () => 'Pide que abra la entrada en la app y vuelve a escanear' },
+  bad_request:   { tone: 'neutral', title: 'QR INCOMPLETO',    detail: () => 'Pide que abra la entrada en la app y vuelve a escanear' },
   unreadable:    { tone: 'error', title: 'QR NO RECONOCIDO', detail: () => 'No es una entrada de NightVibe' },
   // Sin respuesta (red caída o más de 8 s) o error del servidor: se reintenta la MISMA entrada.
   network:       { tone: 'offline', title: 'SIN CONEXIÓN',   detail: () => 'Toca para reintentar' },
@@ -170,19 +173,10 @@ const buildResult = (reason, data = {}, parsed = {}, debug = '') => {
 // Con un menor el portero tiene que mirar el DNI: la pantalla no se cierra sola.
 const needsDoorman = (res) => !!res && (res.minorAge !== null || res.ageRestricted);
 
-const Banner = ({ type='info', children }) => {
-  const c = { success:'#22c55e', warn:'#f59e0b', error:'#ef4444', info:'#0ea5e9' }[type];
-  return (
-    <div style={{position:'absolute',top:12,left:12,padding:'6px 10px',background:c,color:'#001015',borderRadius:8,fontWeight:800}}>
-      {children}
-    </div>
-  );
-};
-
 const ResultIcon = ({ kind, color }) => {
   const common = { fill: 'none', stroke: color, strokeWidth: 9, strokeLinecap: 'round', strokeLinejoin: 'round' };
   return (
-    <svg viewBox="0 0 120 120" aria-hidden="true" style={{ width: 'min(42vw, 30vh, 200px)', height: 'auto', display: 'block' }}>
+    <svg viewBox="0 0 120 120" aria-hidden="true" className="nvs-result-icon">
       <circle cx="60" cy="60" r="52" {...common} strokeWidth={7} opacity={0.9} />
       {kind === 'check' && <path d="M36 62 L53 79 L86 44" {...common} />}
       {kind === 'clock' && <path d="M60 32 V60 L78 72" {...common} />}
@@ -199,7 +193,12 @@ const ResultIcon = ({ kind, color }) => {
   );
 };
 
-export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, eventId: fixedEventId = '', onChangeKey }) {
+// Escaneadas por este móvil en esta sesión del navegador (por evento).
+const countKey = (eventId) => `nv_scanner_scanned:${eventId || 'sin-evento'}`;
+const readCount = (eventId) => { try { return Number(window.sessionStorage.getItem(countKey(eventId))) || 0; } catch { return 0; } };
+const writeCount = (eventId, n) => { try { window.sessionStorage.setItem(countKey(eventId), String(n)); } catch {} };
+
+export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, eventId: fixedEventId = '', eventTitle = '', onChangeKey, onChangeEvent, onExit }) {
   const endpoint = `${(backendBase||'').replace(/\/+$/,'')}/api/checkin`;
 
   const videoRef    = useRef(null);
@@ -218,6 +217,17 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
   const [status, setStatus] = useState('scanning'); // scanning | posting | result | camera_error
   const [message, setMessage] = useState('Apunta el QR');
   const [result, setResult] = useState(null); // ver buildResult
+
+  // Interfaz de la puerta (no cambia la lectura ni la verificación)
+  const facingRef = useRef('environment');      // cámara trasera por defecto
+  const manualOpenRef = useRef(false);          // con el campo de código abierto, la cámara no lee
+  const [torch, setTorch] = useState({ available: false, on: false });
+  const [cameraCount, setCameraCount] = useState(0);
+  const [online, setOnline] = useState(true);
+  const [lastRequestOk, setLastRequestOk] = useState(null); // null = aún sin peticiones
+  const [scanned, setScanned] = useState(0);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualText, setManualText] = useState('');
 
   const setStatusSafe = (s) => { statusRef.current = s; setStatus(s); };
 
@@ -271,7 +281,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
   const openCamera = async (session) => {
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facingRef.current } });
     } catch {
       if (session === sessionRef.current) {
         setStatusSafe('camera_error'); setMessage('No se pudo iniciar la cámara');
@@ -285,6 +295,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
     }
     streamRef.current = stream;
     videoRef.current.srcObject = stream;
+    detectCameraFeatures(stream);
 
     // Si el sistema corta la cámara (otra app, llamada…), se reabre al estar visible.
     stream.getVideoTracks().forEach((track) => {
@@ -301,6 +312,38 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
     requestWakeLock();
   };
 
+  // Linterna (si la cámara la ofrece) y número de cámaras, para mostrar sus botones.
+  const detectCameraFeatures = (stream) => {
+    try {
+      const track = stream.getVideoTracks()[0];
+      const caps = track?.getCapabilities?.() || {};
+      setTorch({ available: !!caps.torch, on: false });
+    } catch { setTorch({ available: false, on: false }); }
+    navigator.mediaDevices?.enumerateDevices?.()
+      .then((list) => setCameraCount(list.filter((d) => d.kind === 'videoinput').length))
+      .catch(() => {});
+  };
+
+  const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks?.()[0];
+    if (!track) return;
+    const next = !torch.on;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      setTorch((t) => ({ ...t, on: next }));
+    } catch {
+      setTorch((t) => ({ ...t, available: false, on: false }));
+    }
+  };
+
+  // Cambia entre cámara trasera y delantera: se cierra la actual y se abre la otra
+  // (sigue habiendo una sola cámara abierta).
+  const switchCamera = () => {
+    facingRef.current = facingRef.current === 'environment' ? 'user' : 'environment';
+    stopCamera();
+    startCamera();
+  };
+
   // Bucle de lectura de zxing sobre el <video> que ya tiene el stream (no abre otra cámara).
   const startDecoding = async (session) => {
     try { controlsRef.current?.stop(); } catch {}
@@ -311,6 +354,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
       const controls = await readerRef.current.decodeFromVideoElement(videoRef.current, (res) => {
         lastTickRef.current = Date.now();
         if (!res?.getText) return; // sin QR en este fotograma
+        if (manualOpenRef.current) return; // tecleando un código: la cámara espera
         handleTextRef.current(res.getText());
       });
       if (session !== sessionRef.current) { try { controls.stop(); } catch {} return false; }
@@ -343,12 +387,20 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
       data = await r.json().catch(() => ({}));
     } catch {
       // Red caída o sin respuesta en 8 s: se ofrece reintentar ESTA entrada.
+      if (activeRef.current) setLastRequestOk(false);
       if (activeRef.current) showResult({ ...buildResult('network', {}, parsed), retry: { parsed, text } });
       return;
     } finally {
       clearTimeout(timer);
     }
     if (!activeRef.current) return;
+
+    // Indicador de conexión y contador de este móvil (solo lo que contestó el servidor).
+    const answered = r.status < 500;
+    setLastRequestOk(answered);
+    if (answered) {
+      setScanned((n) => { const next = n + 1; writeCount(fixedEventId, next); return next; });
+    }
 
     if (r.ok && data?.ok) {
       lastValidRef.current = { text, at: Date.now() };
@@ -389,6 +441,28 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backendBase, scannerKey, fixedEventId]);
+
+  // Conexión: navigator.onLine + el resultado de la última petición.
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    update();
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+  }, []);
+
+  useEffect(() => { setScanned(readCount(fixedEventId)); }, [fixedEventId]);
+
+  // Código a mano: misma lectura y misma petición que con la cámara.
+  const openManual = () => { manualOpenRef.current = true; setManualText(''); setManualOpen(true); };
+  const closeManual = () => { manualOpenRef.current = false; setManualOpen(false); };
+  const submitManual = (e) => {
+    e.preventDefault();
+    const text = manualText.trim();
+    if (!text) return;
+    closeManual();
+    handleTextRef.current(text);
+  };
 
   // Vigilancia: zxing corta su bucle ante un error inesperado sin avisar. Si deja de
   // intentar leer (~1 intento cada 0,5 s), se relanza sobre el mismo stream.
@@ -466,127 +540,167 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
 
   const renderResult = () => {
     if (status !== 'result' || !result) return null;
-    const tone = TONES[result.tone];
     const isOk = result.tone === 'ok';
     // Se cierra sola (adulto con entrada válida) o espera a «Escanear siguiente».
     const autoResume = isOk && !needsDoorman(result);
     // Sin conexión / error del servidor: tocar en cualquier sitio reintenta la misma entrada.
     const canRetry = !!result.retry;
-    // Plaza de lista (válida o ya usada): "LISTA · CÓDIGO" y el nombre, en grande.
+    // Plaza de lista (válida o ya usada).
     const showList = result.isList && (isOk || result.reason === 'duplicate');
+    const tone = TONES[result.tone];
     return (
       <div
-        role="alertdialog"
-        aria-live="assertive"
-        aria-label={`${result.title}${result.detail ? `. ${result.detail}` : ''}`}
+        className="nvs-result-wrap"
         onClick={canRetry ? retryEntry : autoResume ? resumeScan : undefined}
-        style={{
-          position: 'fixed', inset: 0, zIndex: 1000,
-          background: tone.bg, color: tone.fg,
-          display: 'flex', flexDirection: 'column',
-          padding: 'max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom))',
-          overflowY: 'auto',
-        }}
       >
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', gap: 18, minHeight: 0 }}>
-          <ResultIcon kind={tone.icon} color={tone.fg} />
-          <div style={{ fontSize: 'clamp(38px, 12vw, 76px)', fontWeight: 900, lineHeight: 1, letterSpacing: '-0.01em' }}>
-            {result.title}
+        <div
+          role="alertdialog"
+          aria-live="assertive"
+          aria-label={`${result.title}${result.detail ? `. ${result.detail}` : ''}`}
+          className={`nvs-result is-${result.tone}`}
+          style={{ '--nvs-fg': tone.fg }}
+        >
+          <div className="nvs-result-main">
+            <ResultIcon kind={tone.icon} color={tone.fg} />
+            <div style={{ minWidth: 0 }}>
+              <div className="nvs-result-title">{result.title}</div>
+              {result.detail && <div className="nvs-result-detail">{result.detail}</div>}
+              {result.buyerName && <div className="nvs-result-name">{result.buyerName}</div>}
+            </div>
           </div>
-          {result.detail && (
-            <div style={{ fontSize: 'clamp(20px, 6vw, 30px)', fontWeight: isOk ? 900 : 700, lineHeight: 1.2, maxWidth: 560, overflowWrap: 'anywhere' }}>
-              {result.detail}
-            </div>
-          )}
-          {result.ageRestricted && (
-            <div role="alert" style={{ background: '#ffffff', color: '#b91c1c', border: '4px solid #7f1d1d', borderRadius: 16, padding: '14px 18px', maxWidth: 560, fontSize: 'clamp(22px, 6.5vw, 34px)', fontWeight: 900, lineHeight: 1.15, overflowWrap: 'anywhere' }}>
-              NO CUMPLE LA EDAD MÍNIMA DEL EVENTO{result.eventMinAge ? ` (+${result.eventMinAge})` : ''} — no puede entrar
-            </div>
-          )}
-          {result.minorAge !== null && (
-            <div style={{ background: '#fde047', color: '#1a1203', border: '4px solid #1a1203', borderRadius: 16, padding: '12px 18px', maxWidth: 560, fontSize: 'clamp(22px, 6.5vw, 34px)', fontWeight: 900, lineHeight: 1.15, overflowWrap: 'anywhere' }}>
-              MENOR · {result.minorAge} años — pide el DNI
-            </div>
-          )}
-          {showList && (
-            <div style={{ display: 'grid', gap: 10, justifyItems: 'center', maxWidth: 560 }}>
-              <div style={{ fontSize: 'clamp(24px, 8vw, 40px)', fontWeight: 900, lineHeight: 1.1, letterSpacing: '0.02em', padding: '6px 16px', borderRadius: 14, border: '3px solid currentColor', overflowWrap: 'anywhere' }}>
-                LISTA{result.promoterCode ? ` · ${result.promoterCode}` : ''}
-              </div>
-              {result.buyerName && (
-                <div style={{ fontSize: 'clamp(20px, 6vw, 30px)', fontWeight: 800, lineHeight: 1.2, overflowWrap: 'anywhere' }}>
-                  {result.buyerName}
-                </div>
+
+          {(result.ageRestricted || result.minorAge !== null || showList) && (
+            <div className="nvs-tags">
+              {result.ageRestricted && (
+                <span role="alert" className="nvs-tag is-danger">
+                  NO CUMPLE LA EDAD MÍNIMA{result.eventMinAge ? ` (+${result.eventMinAge})` : ''}
+                </span>
+              )}
+              {result.minorAge !== null && (
+                <span className="nvs-tag is-minor">MENOR · {result.minorAge} años · pide el DNI</span>
+              )}
+              {showList && (
+                <span className="nvs-tag">{result.promoterCode ? `Lista de ${result.promoterCode}` : 'Lista'}</span>
               )}
             </div>
           )}
-          {result.debug && (
-            <div className="nv-mono" style={{ fontSize: 13, opacity: 0.8 }}>{result.debug}</div>
-          )}
-        </div>
 
-        <div style={{ display: 'grid', gap: 12, width: '100%', maxWidth: 560, margin: '0 auto' }}>
-          {(result.serial || (result.buyerName && !showList)) && (
-            <div style={{ fontSize: 14, opacity: 0.85, textAlign: 'center', lineHeight: 1.4, overflowWrap: 'anywhere' }}>
-              {result.buyerName && !showList && <div>{result.buyerName}</div>}
-              {result.serial && <div className="nv-mono">{result.serial}</div>}
-            </div>
-          )}
+          {result.serial && <div className="nvs-result-serial nv-mono">{result.serial}</div>}
+          {result.debug && <div className="nvs-result-serial nv-mono">{result.debug}</div>}
 
           {autoResume && (
-            <div style={{ height: 4, borderRadius: 999, background: 'rgba(255,255,255,.25)', overflow: 'hidden' }}>
-              <div style={{ height: '100%', background: tone.fg, transformOrigin: 'left', animation: `nvsCountdown ${AUTO_RESUME_MS}ms linear forwards` }} />
+            <div className="nvs-countdown" aria-hidden="true">
+              <div style={{ animationDuration: `${AUTO_RESUME_MS}ms` }} />
             </div>
           )}
 
           {result.reason === 'unauthorized' && onChangeKey && (
-            <button type="button" className="nv-btn nv-btn-block" onClick={onChangeKey}
-                    style={{ background: 'transparent', color: tone.fg, borderColor: 'currentColor' }}>
+            <button type="button" className="nvs-result-btn is-ghost" onClick={(e) => { e.stopPropagation(); onChangeKey(); }}>
               Cambiar clave
             </button>
           )}
 
           {canRetry ? (
-            <>
-              <button type="button" className="nv-btn nv-btn-block" onClick={(e) => { e.stopPropagation(); retryEntry(); }}
-                      style={{ minHeight: 64, fontSize: 20, background: '#ffffff', color: '#1e293b', border: 0 }}>
-                Reintentar esta entrada (↵)
+            <div className="nvs-result-actions">
+              <button type="button" className="nvs-result-btn is-solid" onClick={(e) => { e.stopPropagation(); retryEntry(); }}>
+                Reintentar esta entrada
               </button>
-              <button type="button" className="nv-btn nv-btn-block" onClick={(e) => { e.stopPropagation(); resumeScan(); }}
-                      style={{ minHeight: 56, fontSize: 18, background: 'rgba(0,0,0,.35)', color: '#ffffff', border: 0 }}>
+              <button type="button" className="nvs-result-btn is-ghost" onClick={(e) => { e.stopPropagation(); resumeScan(); }}>
                 Escanear otra
               </button>
-            </>
-          ) : (
-            <button type="button" className="nv-btn nv-btn-block" onClick={resumeScan}
-                    style={{ minHeight: 64, fontSize: 20, background: 'rgba(0,0,0,.35)', color: '#ffffff', border: 0 }}>
-              Escanear siguiente (↵)
+            </div>
+          ) : !autoResume ? (
+            <button type="button" className="nvs-result-btn is-solid" onClick={(e) => { e.stopPropagation(); resumeScan(); }}>
+              Escanear siguiente
             </button>
-          )}
+          ) : null}
         </div>
-        <style>{'@keyframes nvsCountdown{from{transform:scaleX(1)}to{transform:scaleX(0)}}'}</style>
       </div>
     );
   };
 
-  return (
-    <div style={{background:'#0b0f19',border:'1px solid #1e293b',borderRadius:12,overflow:'hidden'}}>
-      <div style={{position:'relative',aspectRatio:'4 / 3',background:'#000'}}>
-        {status==='scanning' && <Banner type="info">Escaneando…</Banner>}
-        {status==='posting'  && <Banner type="info">Verificando…</Banner>}
-        {status==='camera_error' && <Banner type="error">Sin cámara: revisa los permisos</Banner>}
-        <video ref={videoRef} autoPlay muted playsInline style={{width:'100%',height:'100%',objectFit:'cover'}} />
-      </div>
-      {renderResult()}
+  const connected = online && lastRequestOk !== false;
 
-      <div style={{padding:12,color:'#9ca3af',fontSize:14}}>
-        <div><b>Estado:</b> {message}</div>
+  return (
+    <div className="nvs-screen">
+      <video ref={videoRef} autoPlay muted playsInline className="nvs-video" />
+      <p className="nv-visually-hidden" aria-live="polite">{message}</p>
+
+      <header className="nvs-top">
+        <button type="button" className="nvs-round is-sm" onClick={onExit} aria-label="Salir del escáner">
+          <span aria-hidden="true">✕</span>
+        </button>
+        <button type="button" className="nvs-event" onClick={onChangeEvent} aria-label={`${eventTitle || 'Sin evento fijado'}. Cambiar evento`}>
+          <span className="nvs-event-title">{eventTitle || 'Sin evento fijado'}</span>
+          <span className="nvs-event-change">Cambiar evento</span>
+        </button>
+        <div className="nvs-status">
+          <span className={`nvs-conn${connected ? ' is-on' : ''}`} role="status">
+            <span className="nvs-dot" aria-hidden="true" />
+            {connected ? 'Conectado' : 'Sin conexión'}
+          </span>
+          <span className="nvs-count">Escaneadas: {scanned}</span>
+        </div>
+      </header>
+
+      <div className="nvs-aim" aria-hidden={status === 'result'}>
+        <div className="nvs-frame">
+          <span className="nvs-corner is-tl" /><span className="nvs-corner is-tr" />
+          <span className="nvs-corner is-bl" /><span className="nvs-corner is-br" />
+        </div>
+        <p className="nvs-hint">
+          {status === 'posting' ? 'Verificando…' : status === 'camera_error' ? 'No se ha podido abrir la cámara' : 'Apunta al QR de la entrada'}
+        </p>
         {status === 'camera_error' && (
-          <button type="button" className="nv-btn nv-btn-block" onClick={retryCamera} style={{ marginTop: 10 }}>
+          <button type="button" className="nvs-result-btn is-solid" onClick={retryCamera} style={{ maxWidth: 280 }}>
             Reintentar cámara
           </button>
         )}
       </div>
+
+      <div className="nvs-tools">
+        {torch.available && (
+          <button type="button" className={`nvs-round${torch.on ? ' is-on' : ''}`} onClick={toggleTorch} aria-pressed={torch.on} aria-label={torch.on ? 'Apagar linterna' : 'Encender linterna'}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8l-1 6H9L8 2Zm1 6h6l-1 14h-4L9 8Zm3 5v3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        )}
+        {cameraCount > 1 && (
+          <button type="button" className="nvs-round" onClick={switchCamera} aria-label="Cambiar de cámara">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4V8Zm5 6a3 3 0 0 0 5.2 2M15 13a3 3 0 0 0-5.2-2M14 16h1v-1M10 11H9v1" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        )}
+        <button type="button" className="nvs-round" onClick={openManual} aria-label="Introducir código">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      </div>
+
+      {manualOpen && (
+        <div className="nvs-result-wrap" onClick={closeManual}>
+          <form className="nvs-manual" role="dialog" aria-modal="true" aria-labelledby="nvs-manual-title" onClick={(e) => e.stopPropagation()} onSubmit={submitManual}>
+            <h2 id="nvs-manual-title" className="nvs-manual-title">Introducir código</h2>
+            <label htmlFor="nvs-manual-input" className="nvs-manual-help">
+              Pega o escribe el código completo de la entrada (el texto de su QR).
+            </label>
+            <textarea
+              id="nvs-manual-input"
+              className="nv-input"
+              rows={3}
+              value={manualText}
+              onChange={(e) => setManualText(e.target.value)}
+              autoFocus
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
+            <div className="nvs-result-actions">
+              <button type="submit" className="nvs-result-btn is-brand" disabled={!manualText.trim()}>Validar</button>
+              <button type="button" className="nvs-result-btn is-ghost" onClick={closeManual}>Cancelar</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {renderResult()}
     </div>
   );
 }

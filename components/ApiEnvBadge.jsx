@@ -24,6 +24,7 @@ export default function ApiEnvBadge() {
   return (
     <div
       role="status"
+      className="nv-env-badge"
       title={`Este portal usa la API ${API_HOST}`}
       style={{
         position: 'fixed',
