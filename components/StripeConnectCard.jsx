@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { getStripeStatus, getStripeLoginLink, startOnboarding, stripeAccountState } from '@/lib/clubsApi';
+import { Badge, Button, Card, Skeleton } from '@/components/ui';
 
 export default function StripeConnectCard({ clubId }) {
   const [loading, setLoading] = useState(false);
@@ -55,60 +56,58 @@ export default function StripeConnectCard({ clubId }) {
   // 'none' | 'incomplete' | 'ready': «Cuenta conectada» solo si Stripe ya deja cobrar y pagar.
   const accountState = stripeAccountState(status);
   const BADGE = {
-    ready: { className: 'nv-badge-success', label: 'Cuenta conectada' },
-    incomplete: { className: 'nv-badge-warn', label: 'Alta incompleta' },
-    none: { className: 'nv-badge-warn', label: 'Cuenta no conectada' },
+    ready: { tone: 'success', label: 'Cuenta conectada' },
+    incomplete: { tone: 'warning', label: 'Alta incompleta' },
+    none: { tone: 'warning', label: 'Cuenta no conectada' },
   }[accountState];
 
   return (
-    <div className="nv-card-soft" style={{ display: 'grid', gap: 10 }}>
-      {loading && <p className="nv-small nv-muted">Cargando…</p>}
-      {error && <p className="nv-notice nv-notice-error nv-small">{error}</p>}
+    <Card title="Cobros" subtitle="Stripe cobra las entradas y te paga lo vendido en tu cuenta bancaria." actions={status ? <Badge tone={BADGE.tone}>{BADGE.label}</Badge> : null}>
+      {!status && loading && <Skeleton lines={2} />}
+      {error && (
+        <div className="nv-notice nv-notice-error nv-small" role="alert" style={{ marginBottom: 12 }}>
+          {error} {!status && <button type="button" className="nv-link-btn" onClick={load}>Reintentar</button>}
+        </div>
+      )}
 
       {status && (
-        <>
-          <span className={`nv-badge ${BADGE.className}`}>{BADGE.label}</span>
-
+        <div className="nv-stripe">
           {accountState === 'incomplete' && (
-            <>
-              <p className="nv-small nv-muted" style={{ margin: 0 }}>
-                Stripe todavía no te deja {!status.charges_enabled && !status.payouts_enabled
-                  ? 'cobrar ni recibir pagos'
-                  : !status.charges_enabled ? 'cobrar' : 'recibir pagos'}. Termina el alta para poder vender entradas.
-              </p>
-              <button onClick={handleOnboard} className="nv-btn nv-btn-primary" disabled={loading}>
-                Completar en Stripe
-              </button>
-            </>
+            <p className="nv-muted" style={{ margin: 0 }}>
+              Stripe todavía no te deja {!status.charges_enabled && !status.payouts_enabled
+                ? 'cobrar ni recibir pagos'
+                : !status.charges_enabled ? 'cobrar' : 'recibir pagos'}. Termina el alta para poder vender entradas.
+            </p>
           )}
 
           {accountState === 'none' && (
             <>
+              <p className="nv-muted" style={{ margin: 0 }}>Conecta una cuenta de Stripe para poder vender entradas.</p>
               {status.requirements?.currently_due?.length ? (
-                <ul className="nv-small nv-muted" style={{ margin: '4px 0', paddingLeft: 18 }}>
+                <ul className="nv-small nv-muted" style={{ margin: 0, paddingLeft: 18 }}>
                   {status.requirements.currently_due.map((r) => (
                     <li key={r}>{r}</li>
                   ))}
                 </ul>
               ) : null}
-              <button onClick={handleOnboard} className="nv-btn nv-btn-primary" disabled={loading}>
-                Conectar con Stripe
-              </button>
             </>
           )}
 
           {accountState === 'ready' && (
-            <>
-              <p className="nv-small nv-muted">
-                Payouts: habilitados ✅
-              </p>
-              <button onClick={handleOpenDashboard} className="nv-btn nv-btn-secondary" disabled={loading}>
-                Abrir panel de Stripe
-              </button>
-            </>
+            <p className="nv-muted" style={{ margin: 0 }}>Puedes cobrar entradas y recibir los pagos.</p>
           )}
-        </>
+
+          <div className="nv-form-actions" style={{ justifyContent: 'flex-start' }}>
+            {accountState === 'incomplete' && <Button onClick={handleOnboard} disabled={loading}>Completar en Stripe</Button>}
+            {accountState === 'none' && <Button onClick={handleOnboard} disabled={loading}>Conectar con Stripe</Button>}
+            {accountState !== 'none' && (
+              <Button variant={accountState === 'ready' ? 'primary' : 'secondary'} onClick={handleOpenDashboard} disabled={loading}>
+                Abrir panel de Stripe
+              </Button>
+            )}
+          </div>
+        </div>
       )}
-    </div>
+    </Card>
   );
 }

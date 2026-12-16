@@ -166,7 +166,7 @@ function FeaturedEvent({ ev, orders }) {
 function buildTodos({ stripeStatus, featured, pendingPhotos }) {
   const todos = [];
   if (stripeStatus && stripeAccountState(stripeStatus) === 'incomplete') {
-    todos.push({ key: 'stripe', text: 'Completa tu alta en Stripe para cobrar', href: '/settings', cta: 'Ir a Club y ajustes' });
+    todos.push({ key: 'stripe', text: 'Completa tu alta en Stripe para cobrar', href: '/settings?seccion=cobros', cta: 'Ir a Club y ajustes' });
   }
   if (featured) {
     const id = eventId(featured);
