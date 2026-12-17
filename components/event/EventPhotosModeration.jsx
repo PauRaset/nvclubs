@@ -12,6 +12,7 @@
 //   lleva la misión de la foto (photoDecisionBody), como hacía /content.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmDialog, toast } from '@/components/Toast';
+import { adjustPendingPhotos } from '@/lib/pendingPhotos';
 import { API_BASE } from '@/lib/apiBase';
 import { apiJson } from '@/components/event/apiJson';
 import AuthedPhoto from '@/components/event/AuthedPhoto';
@@ -33,6 +34,8 @@ import { AiVerdict, BlockedPhotoPlaceholder } from '@/components/PhotoAiReview';
 import { Button, Card, EmptyState, ErrorState, Segmented, Skeleton, Tabs } from '@/components/ui';
 
 const STATUSES = ['pending', 'approved', 'rejected'];
+// Contaba en el globo de «Fotos» del menú (pendiente y sin ocultar, como el backend).
+const wasPending = (p) => p?.status === 'pending' && !p?.hiddenAt;
 const TAB_LABEL = { pending: 'Pendientes', approved: 'Aprobadas', rejected: 'Rechazadas' };
 const EMPTY = { pending: [], approved: [], rejected: [] };
 const MOBILE_QUERY = '(max-width: 899px)';
@@ -247,7 +250,7 @@ export default function EventPhotosModeration({ id, events, title = 'Validación
               try {
                 const data = await apiJson(`${API_BASE}/api/events/${src.id}/photos/moderation?status=${s}`);
                 const list = Array.isArray(data?.photos) ? data.photos : [];
-                return list.map((p) => ({ ...p, photoId: p.photoId || p._id || p.id || '', eventId: src.id, eventTitle: src.title || '' }));
+                return list.map((p) => ({ status: s, ...p, photoId: p.photoId || p._id || p.id || '', eventId: src.id, eventTitle: src.title || '' }));
               } catch (e) {
                 // Con varios eventos, uno que falle no deja la pantalla vacía (como en /content).
                 if (multi) return [];
@@ -308,6 +311,7 @@ export default function EventPhotosModeration({ id, events, title = 'Validación
       const fallback = { status: action === 'approve' ? 'approved' : 'rejected' };
       // La respuesta no trae reviewSource: la decisión la ha tomado el club.
       movePhoto(photo.photoId, { ...fallback, ...(res?.photo || {}), reviewSource: 'club' });
+      if (wasPending(photo)) adjustPendingPhotos(-1);
       if (isViewer) setSelected(null);
       toast.success(action === 'approve' ? 'Foto aprobada.' : 'Foto rechazada.');
     } catch (e) {
@@ -330,6 +334,7 @@ export default function EventPhotosModeration({ id, events, title = 'Validación
     try {
       await apiJson(`${API_BASE}/api/events/${eventId}/photos/${photo.photoId}`, { method: 'DELETE' });
       movePhoto(photo.photoId, null);
+      if (wasPending(photo)) adjustPendingPhotos(-1);
       setSelected(null);
       toast.success('Foto eliminada.');
     } catch (e) {

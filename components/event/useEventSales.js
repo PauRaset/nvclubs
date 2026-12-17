@@ -1,7 +1,6 @@
 'use client';
 // Datos de ventas de un evento para Resumen y Entradas:
-//  - pedidos del club (GET /api/clubs/:id/orders; el backend no filtra por
-//    evento, se filtran aquí),
+//  - pedidos del evento (GET /api/clubs/:id/orders?eventId=: los filtra el backend),
 //  - estadísticas de la lista por promotor (GET …/promoters/stats?eventId=),
 //  - configuración de la lista (GET /api/events/:id/guest-list-config): modo,
 //    precio y si cuenta para el aforo (la ficha pública no lo trae).
@@ -9,7 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getOrders } from '@/lib/clubsApi';
 import { getClubId, getGuestListConfig, getPromoterStats } from '@/lib/promotersApi';
-import { ordersForEvent, ordersList } from '@/lib/eventMetrics';
+import { ordersList } from '@/lib/eventMetrics';
 
 const optional = (p) => p.catch((err) => {
   if (err?.status === 403 || err?.status === 404) return null;
@@ -19,11 +18,11 @@ const optional = (p) => p.catch((err) => {
 export async function loadEventSales(id) {
   const clubId = await getClubId();
   const [ordersData, stats, config] = await Promise.all([
-    getOrders(clubId),
+    getOrders(clubId, { eventId: id }),
     optional(getPromoterStats(id)),
     optional(getGuestListConfig(id)),
   ]);
-  return { orders: ordersForEvent(ordersList(ordersData), id), stats, guestList: config?.guestList || null };
+  return { clubId, orders: ordersList(ordersData), stats, guestList: config?.guestList || null };
 }
 
 export default function useEventSales(id) {

@@ -709,6 +709,22 @@ a {
   content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 2px; border-radius: 2px; background: var(--nv-gradient) no-repeat;
 }
 
+/* --- Globo con número en el menú (fotos pendientes de revisar) --- */
+.nv-nav-badge {
+  margin-left: auto;
+  min-width: 20px; height: 20px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px;
+  background: #B21FC4; color: #fff; /* magenta de marca oscurecido: contraste AA con el blanco */
+  font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+}
+.nv-tab-icon { position: relative; display: inline-flex; }
+.nv-nav-badge.is-dot {
+  position: absolute; top: -6px; left: calc(100% - 8px);
+  margin: 0; min-width: 18px; height: 18px; padding: 0 5px; font-size: 10px;
+  box-shadow: 0 0 0 2px var(--nv-sidebar);
+}
+
 /* --- Hoja «Más» --- */
 .nv-sheet-overlay {
   position: fixed; inset: 0; z-index: 950;
@@ -756,6 +772,16 @@ a.nv-tab { text-decoration: none; }
 .nv-kpi-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .nv-kpi-grid > .nv-kpi { min-width: 0; }
 .nv-kpi-grid-3 > .nv-kpi:first-child { grid-column: 1 / -1; }
+@media (max-width: 899px) { .nv-kpi-grid-5 > .nv-kpi:first-child { grid-column: 1 / -1; } }
+@media (min-width: 900px) {
+  .nv-kpi-grid.nv-kpi-grid-5 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .nv-kpi-grid-5 > .nv-kpi { grid-column: span 2; }
+  .nv-kpi-grid-5 > .nv-kpi:nth-child(n+4) { grid-column: span 3; }
+}
+@media (min-width: 1280px) {
+  .nv-kpi-grid.nv-kpi-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .nv-kpi-grid-5 > .nv-kpi, .nv-kpi-grid-5 > .nv-kpi:nth-child(n+4) { grid-column: auto; }
+}
 @media (min-width: 900px) {
   .nv-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
   .nv-kpi-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1154,6 +1180,12 @@ a.nv-btn.is-disabled { opacity: .45; pointer-events: none; }
 .nvs-result-title { font-size: 26px; font-weight: 900; line-height: 1.05; text-transform: uppercase; letter-spacing: 0.01em; }
 .nvs-result-detail { margin-top: 4px; font-size: 19px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .nvs-result-name { margin-top: 2px; font-size: 16px; opacity: 0.9; overflow-wrap: anywhere; }
+/* «Entrada 1 de 2»: en la pantalla verde, para que el portero cuente las del mismo pedido */
+.nvs-result-count {
+  display: inline-block; margin-top: 8px; padding: 4px 12px;
+  border: 2px solid currentColor; border-radius: 999px;
+  font-size: 20px; font-weight: 800; letter-spacing: .02em; font-variant-numeric: tabular-nums;
+}
 .nvs-result-serial { font-size: 12px; opacity: 0.75; overflow-wrap: anywhere; }
 .nvs-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .nvs-tag { display: inline-flex; align-items: center; min-height: 34px; padding: 4px 12px; border-radius: 10px; border: 2px solid currentColor; font-size: 16px; font-weight: 900; letter-spacing: 0.01em; }

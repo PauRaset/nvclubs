@@ -10,6 +10,7 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import NavIcon from '@/components/NavIcons';
 import { getMyClub, clubDisplayName } from '@/lib/clubsApi';
+import { badgeText, getPendingPhotos, pendingPhotosNow, subscribePendingPhotos } from '@/lib/pendingPhotos';
 import { clearSession } from '@/lib/apiClient';
 import { confirmDialog } from '@/components/Toast';
 
@@ -17,7 +18,7 @@ const MAIN = [
   { href: '/dashboard', label: 'Inicio', icon: 'home' },
   { href: '/events', label: 'Eventos', icon: 'events' },
   { href: '/scanner', label: 'Puerta', icon: 'door' },
-  { href: '/content', label: 'Fotos', icon: 'photos' },
+  { href: '/content', label: 'Fotos', icon: 'photos', badge: 'photos' },
 ];
 const GROWTH = [
   { href: '/promoters', label: 'Promotores', icon: 'promoters' },
@@ -42,22 +43,29 @@ async function logout() {
   window.location.href = '/login';
 }
 
-function NavLink({ item, pathname, onNavigate }) {
+// Globo con el número (fotos pendientes de revisar). Sin número o con 0, nada.
+const badgeCount = (item, badges) => (item.badge ? Number(badges?.[item.badge]) || 0 : 0);
+const badgeLabel = (item, n) => (n > 0 ? `${item.label}, ${n === 1 ? '1 foto pendiente' : `${n} fotos pendientes`} de revisar` : undefined);
+
+function NavLink({ item, pathname, onNavigate, badges }) {
   const active = isActive(pathname, item.href);
+  const n = badgeCount(item, badges);
   return (
     <Link
       href={item.href}
       className={`nv-nav-link${active ? ' is-active' : ''}`}
       aria-current={active ? 'page' : undefined}
+      aria-label={badgeLabel(item, n)}
       onClick={onNavigate}
     >
       <NavIcon name={item.icon} />
       <span>{item.label}</span>
+      {n > 0 && <span className="nv-nav-badge" aria-hidden="true">{badgeText(n)}</span>}
     </Link>
   );
 }
 
-function Sidebar({ pathname, clubName }) {
+function Sidebar({ pathname, clubName, badges }) {
   return (
     <aside className="nv-sidebar" aria-label="Menú principal">
       <Link href="/dashboard" className="nv-sidebar-brand">
@@ -71,7 +79,7 @@ function Sidebar({ pathname, clubName }) {
       </Link>
 
       <nav className="nv-nav" aria-label="Secciones">
-        {MAIN.map((it) => <NavLink key={it.href} item={it} pathname={pathname} />)}
+        {MAIN.map((it) => <NavLink key={it.href} item={it} pathname={pathname} badges={badges} />)}
         <div className="nv-nav-group" id="nv-nav-growth">CRECIMIENTO</div>
         <div className="nv-nav" role="group" aria-labelledby="nv-nav-growth">
           {GROWTH.map((it) => <NavLink key={it.href} item={it} pathname={pathname} />)}
@@ -119,15 +127,19 @@ function MoreSheet({ pathname, onClose }) {
   );
 }
 
-function BottomNav({ pathname, moreOpen, onMore }) {
+function BottomNav({ pathname, moreOpen, onMore, badges }) {
   const moreActive = moreOpen || MORE.some((it) => isActive(pathname, it.href));
   return (
     <nav className="nv-bottom-nav" aria-label="Menú principal">
       {MAIN.map((it) => {
         const active = isActive(pathname, it.href);
+        const n = badgeCount(it, badges);
         return (
-          <Link key={it.href} href={it.href} className={`nv-tab-link${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined}>
-            <NavIcon name={it.icon} size={22} />
+          <Link key={it.href} href={it.href} className={`nv-tab-link${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined} aria-label={badgeLabel(it, n)}>
+            <span className="nv-tab-icon">
+              <NavIcon name={it.icon} size={22} />
+              {n > 0 && <span className="nv-nav-badge is-dot" aria-hidden="true">{badgeText(n)}</span>}
+            </span>
             <span>{it.label}</span>
           </Link>
         );
@@ -149,14 +161,22 @@ function BottomNav({ pathname, moreOpen, onMore }) {
 export default function AppShell({ children }) {
   const pathname = usePathname() || '/';
   const [clubName, setClubName] = useState('');
+  const [photosPending, setPhotosPending] = useState(() => pendingPhotosNow());
   const [moreOpen, setMoreOpen] = useState(false);
   const closeMore = useCallback(() => setMoreOpen(false), []);
 
   useEffect(() => {
     let cancelled = false;
-    getMyClub().then((club) => { if (!cancelled) setClubName(clubDisplayName(club)); });
-    return () => { cancelled = true; };
+    const off = subscribePendingPhotos((n) => { if (!cancelled) setPhotosPending(n); });
+    getMyClub().then((club) => {
+      if (cancelled) return;
+      setClubName(clubDisplayName(club));
+      // Fotos pendientes: la misma petición que Inicio, una vez por carga.
+      if (club?._id) getPendingPhotos(club._id);
+    });
+    return () => { cancelled = true; off(); };
   }, []);
+  const badges = { photos: photosPending };
 
   // Toasts y aviso de entorno se colocan por encima de la barra inferior.
   useEffect(() => {
@@ -169,11 +189,11 @@ export default function AppShell({ children }) {
 
   return (
     <div className="nv-app">
-      <Sidebar pathname={pathname} clubName={clubName} />
+      <Sidebar pathname={pathname} clubName={clubName} badges={badges} />
       <main className="nv-app-main" id="contenido">
         {children}
       </main>
-      <BottomNav pathname={pathname} moreOpen={moreOpen} onMore={() => setMoreOpen(true)} />
+      <BottomNav pathname={pathname} moreOpen={moreOpen} onMore={() => setMoreOpen(true)} badges={badges} />
       {moreOpen && <MoreSheet pathname={pathname} onClose={closeMore} />}
     </div>
   );

@@ -3,13 +3,18 @@
 //
 // Carga (una vez por visita): /api/clubs/mine (compartida con la barra lateral) y
 // /api/events/mine en paralelo; con el id del club, en paralelo, los pedidos,
-// el estado de Stripe y las fotos pendientes del evento destacado (una petición).
+// el estado de Stripe, las fotos pendientes de todos los eventos (la misma
+// petición que el globo del menú), los check-ins de los últimos 30 días y el
+// resumen de los niveles de promoción. Si uno de los tres últimos falla, la
+// pantalla sale igual sin ese dato.
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { fetchEvents } from '@/lib/eventsApi';
 import { api } from '@/lib/apiClient';
+import { attendancePct, getCheckinsSummary, last30Range } from '@/lib/checkins';
+import { getPendingPhotos } from '@/lib/pendingPhotos';
 import { getMyClub, clubDisplayName, getOrders, getStripeStatus, stripeAccountState } from '@/lib/clubsApi';
 import { formatEUR } from '@/lib/price';
 import {
@@ -71,10 +76,11 @@ function inferClubFromEvents(events) {
   return { _id: id, entityName: name };
 }
 
-async function countPendingPhotos(id) {
-  const r = await api(`/api/events/${encodeURIComponent(id)}/photos/moderation?status=pending`);
-  if (!r.ok) return null;
-  return Array.isArray(r.data?.photos) ? r.data.photos.length : null;
+// Niveles de promoción: summary { total, missingMinorReward } (o null).
+async function getLevelsSummary(clubId) {
+  const r = await api(`/api/promotions/clubs/${encodeURIComponent(clubId)}/levels`).catch(() => null);
+  const n = Number(r?.data?.summary?.missingMinorReward);
+  return r?.ok && Number.isFinite(n) ? { missingMinorReward: n, total: Number(r.data.summary.total) || 0 } : null;
 }
 
 async function loadDashboard(clubIdFromQuery) {
@@ -87,11 +93,12 @@ async function loadDashboard(clubIdFromQuery) {
   const clubId = clubIdFromQuery || String(club?._id || '') || inferred?._id || '';
   if (!clubId) throw new Error('No se ha podido identificar tu club. Recarga la página o vuelve a iniciar sesión.');
 
-  const featured = featuredEvent(events);
-  const [ordersData, stripeStatus, pendingPhotos] = await Promise.all([
+  const [ordersData, stripeStatus, pendingPhotos, checkins, levels] = await Promise.all([
     getOrders(clubId),
     getStripeStatus(clubId).catch(() => null),
-    featured ? countPendingPhotos(eventId(featured)).catch(() => null) : Promise.resolve(null),
+    getPendingPhotos(clubId),
+    getCheckinsSummary(clubId, last30Range()),
+    getLevelsSummary(clubId),
   ]);
 
   return {
@@ -101,6 +108,8 @@ async function loadDashboard(clubIdFromQuery) {
     orders: ordersList(ordersData),
     stripeStatus,
     pendingPhotos,
+    checkins,
+    levels,
   };
 }
 
@@ -152,6 +161,14 @@ function FeaturedEvent({ ev, orders }) {
           <strong>{eur(sales.cents)}</strong>
         </div>
 
+        {/* Solo eventos con lista: guestListSummary de /api/events/mine */}
+        {ev.guestListSummary?.enabled && (
+          <div className="nv-feature-stat">
+            <span className="nv-muted">En lista</span>
+            <strong>{intFmt(ev.guestListSummary.signedUp)}</strong>
+          </div>
+        )}
+
         <div className="nv-row" style={{ gap: 8 }}>
           {/* El escáner preselecciona este evento (?event=); si no está en su lista, se elige allí. */}
           <Button href={`/scanner?event=${encodeURIComponent(id)}`}>Abrir puerta</Button>
@@ -164,7 +181,9 @@ function FeaturedEvent({ ev, orders }) {
 
 /* --------------------------------- Pendiente --------------------------------- */
 
-function buildTodos({ stripeStatus, featured, pendingPhotos }) {
+const plural = (n, one, many) => (n === 1 ? one : many.replace('N', intFmt(n)));
+
+function buildTodos({ stripeStatus, featured, pendingPhotos, levels }) {
   const todos = [];
   if (stripeStatus && stripeAccountState(stripeStatus) === 'incomplete') {
     todos.push({ key: 'stripe', text: 'Completa tu alta en Stripe para cobrar', href: '/settings?seccion=cobros', cta: 'Ir a Club y ajustes' });
@@ -178,14 +197,24 @@ function buildTodos({ stripeStatus, featured, pendingPhotos }) {
     if (!hasLocation(featured)) {
       todos.push({ key: 'place', text: `«${title}» no tiene ubicación`, href: `/events/${id}/datos`, cta: 'Añadir ubicación' });
     }
-    if (pendingPhotos > 0) {
-      todos.push({
-        key: 'photos',
-        text: pendingPhotos === 1 ? `1 foto pendiente de revisar en «${title}»` : `${pendingPhotos} fotos pendientes de revisar en «${title}»`,
-        href: `/events/${id}/fotos`,
-        cta: 'Revisar',
-      });
-    }
+  }
+  // Fotos de todos los eventos (GET /api/clubs/:id/photos/pending-count).
+  if (pendingPhotos > 0) {
+    todos.push({
+      key: 'photos',
+      text: plural(pendingPhotos, '1 foto espera revisión', 'N fotos esperan revisión'),
+      href: '/content',
+      cta: 'Revisar',
+    });
+  }
+  const missing = levels?.missingMinorReward || 0;
+  if (missing > 0) {
+    todos.push({
+      key: 'levels',
+      text: plural(missing, '1 nivel sin premio para menores', 'N niveles sin premio para menores'),
+      href: '/promotions',
+      cta: 'Ir a Promociones',
+    });
   }
   return todos;
 }
@@ -218,7 +247,16 @@ function deltaText(cur, prev) {
   return `${d > 0 ? '+' : ''}${d} % que los 30 días anteriores`;
 }
 
-function Last30({ orders }) {
+// Check-ins de los últimos 30 días y, si cuadra, el % de asistencia sobre las
+// entradas emitidas de esos mismos eventos (lib/checkins.attendancePct).
+function checkinsDetail(checkins, orders) {
+  if (!checkins) return 'Sin datos de la puerta';
+  if (!checkins.total) return 'Nadie ha entrado aún';
+  const pct = attendancePct(checkins.byEvent, orders);
+  return pct === null ? undefined : `${pct} % de asistencia en esos eventos`;
+}
+
+function Last30({ orders, checkins }) {
   const now = Date.now();
   const cur = salesTotals(ordersBetween(orders, now - 30 * DAY, now + 60e3));
   const prev = salesTotals(ordersBetween(orders, now - 60 * DAY, now - 30 * DAY));
@@ -226,12 +264,13 @@ function Last30({ orders }) {
     <section aria-labelledby="nv-last30">
       <div className="nv-section-head">
         <h2 id="nv-last30" className="nv-section-title">Últimos 30 días</h2>
-        <span className="nv-small nv-muted">Solo pedidos pagados</span>
+        <span className="nv-small nv-muted">Ventas: solo pedidos pagados</span>
       </div>
-      <div className="nv-kpi-grid nv-kpi-grid-3">
+      <div className="nv-kpi-grid">
         <Kpi label="Ingresos netos" value={eur(cur.cents)} detail={deltaText(cur.cents, prev.cents)} />
         <Kpi label="Entradas vendidas" value={intFmt(cur.tickets)} detail={deltaText(cur.tickets, prev.tickets)} />
         <Kpi label="Pedidos" value={intFmt(cur.orders)} detail={deltaText(cur.orders, prev.orders)} />
+        <Kpi label="Check-ins" value={checkins ? intFmt(checkins.total) : '—'} detail={checkinsDetail(checkins, orders)} />
       </div>
     </section>
   );
@@ -307,8 +346,8 @@ function DashboardSkeleton() {
         </div>
       </div>
       <div className="nv-card"><Skeleton lines={2} /></div>
-      <div className="nv-kpi-grid nv-kpi-grid-3">
-        {[0, 1, 2].map((i) => <Kpi key={i} label=" " loading />)}
+      <div className="nv-kpi-grid">
+        {[0, 1, 2, 3].map((i) => <Kpi key={i} label=" " loading />)}
       </div>
       <div className="nv-card"><Skeleton lines={5} height={18} /></div>
     </div>
@@ -365,7 +404,7 @@ function DashboardInner() {
 
   const featured = useMemo(() => (data ? featuredEvent(data.events) : null), [data]);
   const todos = useMemo(
-    () => (data ? buildTodos({ stripeStatus: data.stripeStatus, featured, pendingPhotos: data.pendingPhotos }) : []),
+    () => (data ? buildTodos({ stripeStatus: data.stripeStatus, featured, pendingPhotos: data.pendingPhotos, levels: data.levels }) : []),
     [data, featured]
   );
 
@@ -402,7 +441,7 @@ function DashboardInner() {
           )}
 
           <Todos todos={todos} />
-          <Last30 orders={data.orders} />
+          <Last30 orders={data.orders} checkins={data.checkins} />
           <UpcomingTable events={data.events} orders={data.orders} />
         </div>
       )}
