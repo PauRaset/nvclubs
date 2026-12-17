@@ -12,7 +12,7 @@ globalThis.window = { sessionStorage: new MemStorage(), localStorage: new MemSto
 
 const {
   DOOR_SESSION_KEY, DOOR_TTL_MS, buildDoorSession, clearDoorSession, doorLoginError,
-  isDoorSessionValid, readDoorSession, rememberedClub, saveDoorSession, staffIdFromToken,
+  isDoorSessionValid, readDoorSession, rememberClub, rememberedClub, saveDoorSession, staffIdFromToken,
 } = await import('@/lib/doorSession.js');
 
 const NOW = Date.parse('2026-12-17T22:00:00Z');
@@ -75,4 +75,12 @@ test('errores del login: genérico y bloqueo por intentos', () => {
   assert.equal(doorLoginError(401), 'Usuario o PIN incorrectos.');
   assert.equal(doorLoginError(429), 'Demasiados intentos. Prueba en 15 minutos.');
   assert.match(doorLoginError(500), /conexión/);
+});
+
+test('el nombre y el logo de /api/door/club/:slug se recuerdan por puerta', () => {
+  rememberClub('Sala-Aurora', { name: 'Sala Aurora', logo: 'https://x/logo.png' });
+  assert.deepEqual(rememberedClub('sala-aurora'), { name: 'Sala Aurora', logo: 'https://x/logo.png' });
+  assert.equal(rememberedClub('otro'), null);
+  rememberClub('sala-aurora', { name: '' });
+  assert.equal(rememberedClub('sala-aurora').name, 'Sala Aurora');
 });

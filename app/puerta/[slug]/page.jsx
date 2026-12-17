@@ -15,7 +15,7 @@ import { Button, Input } from '@/components/ui';
 import { API_BASE } from '@/lib/apiBase';
 import {
   buildDoorSession, clearDoorSession, doorLoginError, normSlug, readDoorSession,
-  rememberedClub, saveDoorSession, staffIdFromToken,
+  rememberClub, rememberedClub, saveDoorSession, staffIdFromToken,
 } from '@/lib/doorSession';
 import { fmtRange, fmtTimeRange, splitTodayUpcoming } from '@/lib/scannerFormat';
 
@@ -26,6 +26,19 @@ const ssSet = (k, v) => { try { window.sessionStorage.setItem(k, JSON.stringify(
 const ssDel = (k) => { try { window.sessionStorage.removeItem(k); } catch {} };
 const lsGet = (k) => { try { return window.localStorage.getItem(k) || ''; } catch { return ''; } };
 const lsSet = (k, v) => { try { window.localStorage.setItem(k, v); } catch {} };
+
+// Nombre y logo del club para el login (GET /api/door/club/:slug, público).
+// Si falla, se queda lo que recuerde este móvil (o el logo de NightVibe).
+async function fetchDoorClub(slug) {
+  try {
+    const r = await fetch(`${API_BASE}/api/door/club/${encodeURIComponent(slug)}`, { cache: 'no-store' });
+    if (!r.ok) return null;
+    const d = await r.json().catch(() => null);
+    return d && typeof d.name === 'string' && d.name ? { name: d.name, logo: d.logo || null } : null;
+  } catch {
+    return null;
+  }
+}
 
 const EXPIRED_NOTICE = 'Tu sesión de puerta ha terminado. Vuelve a entrar con tu usuario y tu PIN.';
 
@@ -221,6 +234,11 @@ export default function DoorPage() {
     setNotice(msg);
     setClub(rememberedClub(slug));
     setPhase('login');
+    fetchDoorClub(slug).then((c) => {
+      if (!c) return;
+      setClub(c);
+      rememberClub(slug, c);
+    });
   }, [slug]);
 
   const authHeaders = session ? { Authorization: `Bearer ${session.token}` } : null;
