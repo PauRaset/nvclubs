@@ -709,6 +709,22 @@ a {
   content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 2px; border-radius: 2px; background: var(--nv-gradient) no-repeat;
 }
 
+/* --- Globo con número en el menú (fotos pendientes de revisar) --- */
+.nv-nav-badge {
+  margin-left: auto;
+  min-width: 20px; height: 20px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px;
+  background: #B21FC4; color: #fff; /* magenta de marca oscurecido: contraste AA con el blanco */
+  font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+}
+.nv-tab-icon { position: relative; display: inline-flex; }
+.nv-nav-badge.is-dot {
+  position: absolute; top: -6px; left: calc(100% - 8px);
+  margin: 0; min-width: 18px; height: 18px; padding: 0 5px; font-size: 10px;
+  box-shadow: 0 0 0 2px var(--nv-sidebar);
+}
+
 /* --- Hoja «Más» --- */
 .nv-sheet-overlay {
   position: fixed; inset: 0; z-index: 950;
