@@ -2,14 +2,20 @@
 // Pestaña Resumen de la ficha del evento.
 //
 // Datos (components/event/useEventSales): el evento (ya cargado por el layout),
-// los pedidos del club filtrados por evento, las estadísticas de la lista por
-// promotor y la configuración de la lista. Todos los cálculos, en
-// lib/eventMetrics.js. Nunca se muestran el email ni el teléfono de los compradores.
-import { useMemo } from 'react';
+// los pedidos del evento (/orders?eventId=), las estadísticas de la lista por
+// promotor y la configuración de la lista. Además, los check-ins del evento
+// (GET /api/clubs/:id/checkins/summary en los días del evento; si falla, la
+// pantalla sale sin ellos). Cálculos en lib/eventMetrics.js y lib/checkins.js.
+// Nunca se muestran el email ni el teléfono de los compradores; el CSV se pide
+// sin includeEmail.
+import { useEffect, useMemo, useState } from 'react';
 import { useEventDetail } from '@/components/event/EventContext';
 import useEventSales from '@/components/event/useEventSales';
 import PromoterListSales from '@/components/event/PromoterListSales';
 import { formatEUR } from '@/lib/price';
+import { downloadOrdersCsv } from '@/lib/clubsApi';
+import { attendancePct, eventCheckins, eventRange, getCheckinsSummary, staffRows } from '@/lib/checkins';
+import { toast } from '@/components/Toast';
 import {
   attendeesCount,
   dailySales,
@@ -179,17 +185,89 @@ function TopPromoters({ id, stats }) {
   );
 }
 
+// Check-ins del evento: { status: 'loading'|'ok'|'error', checkins, byStaff }.
+function useEventCheckins(clubId, id, event) {
+  const [state, setState] = useState({ status: 'loading', checkins: 0, byStaff: [] });
+  const from = event ? eventRange(event).from : '';
+  const to = event ? eventRange(event).to : '';
+  useEffect(() => {
+    if (!clubId || !id) return undefined;
+    let cancelled = false;
+    setState((s) => ({ ...s, status: 'loading' }));
+    getCheckinsSummary(clubId, { from, to }).then((summary) => {
+      if (cancelled) return;
+      if (!summary) { setState({ status: 'error', checkins: 0, byStaff: [] }); return; }
+      const ev = eventCheckins(summary, id);
+      setState({ status: 'ok', checkins: ev.checkins, byStaff: ev.byStaff });
+    });
+    return () => { cancelled = true; };
+  }, [clubId, id, from, to]);
+  return state;
+}
+
+function DoorCard({ id, door }) {
+  const rows = staffRows(door.byStaff);
+  return (
+    <Card
+      title="Puerta"
+      subtitle={door.status === 'ok' && door.checkins > 0 ? `${plural(door.checkins, 'check-in', 'check-ins')} por persona` : undefined}
+      actions={<Button variant="ghost" size="sm" href={`/scanner?event=${encodeURIComponent(id)}`}>Abrir puerta</Button>}
+    >
+      {door.status === 'loading' ? (
+        <Skeleton lines={2} />
+      ) : door.status === 'error' ? (
+        <p className="nv-small nv-muted" style={{ margin: 0 }}>No se han podido cargar los check-ins.</p>
+      ) : rows.length === 0 ? (
+        <p className="nv-small nv-muted" style={{ margin: 0 }}>Aún no ha entrado nadie.</p>
+      ) : (
+        <ul className="nv-mini-list" aria-label="Check-ins por persona">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <span className="nv-mini-main">
+                <strong>{r.label}</strong>
+                {r.type === 'key' && <span className="nv-mini-sub">Escáner con la clave del club</span>}
+                {r.type === 'club' && <span className="nv-mini-sub">«Abrir puerta» desde el panel</span>}
+              </span>
+              <span className="nv-mini-value">{intFmt(r.checkins)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 // Pedidos que se enseñan: pagados y reembolsados (no los pendientes, caducados o fallidos).
 const SHOWN_STATUSES = new Set(['paid', 'refunded']);
 
-function LatestOrders({ orders, stats }) {
+// CSV de los pedidos de este evento (?eventId=), sin email ni teléfono.
+function CsvButton({ clubId, id }) {
+  const [busy, setBusy] = useState(false);
+  async function onClick() {
+    setBusy(true);
+    try {
+      await downloadOrdersCsv(clubId, { eventId: id });
+    } catch (e) {
+      toast.error(e?.message || 'No se ha podido descargar el CSV.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button variant="ghost" size="sm" onClick={onClick} loading={busy} disabled={!clubId}>
+      Descargar CSV
+    </Button>
+  );
+}
+
+function LatestOrders({ orders, stats, clubId, id }) {
   const names = new Map((Array.isArray(stats?.rows) ? stats.rows : []).map((r) => [String(r.promoterId), r.name]));
   const latest = orders
     .filter((o) => SHOWN_STATUSES.has(o?.status))
     .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
     .slice(0, 5);
   return (
-    <Card title="Últimos pedidos">
+    <Card title="Últimos pedidos" actions={orders.length > 0 ? <CsvButton clubId={clubId} id={id} /> : undefined}>
       {latest.length === 0 ? (
         <p className="nv-small nv-muted" style={{ margin: 0 }}>Aún no hay pedidos.</p>
       ) : (
@@ -222,8 +300,8 @@ function LatestOrders({ orders, stats }) {
 function SummarySkeleton() {
   return (
     <div className="nv-summary" aria-busy="true" aria-label="Cargando el resumen">
-      <div className="nv-kpi-grid">
-        {[0, 1, 2, 3].map((i) => <Kpi key={i} label=" " loading />)}
+      <div className="nv-kpi-grid nv-kpi-grid-5">
+        {[0, 1, 2, 3, 4].map((i) => <Kpi key={i} label=" " loading />)}
       </div>
       <div className="nv-summary-cols">
         <div className="nv-summary-main">
@@ -244,6 +322,7 @@ function SummarySkeleton() {
 export default function EventSummaryTab() {
   const { id, event } = useEventDetail();
   const sales = useEventSales(id);
+  const door = useEventCheckins(sales.data?.clubId, id, event);
 
   if (!event || (sales.status === 'loading' && !sales.data)) return <SummarySkeleton />;
 
@@ -263,10 +342,16 @@ export default function EventSummaryTab() {
   const signedUp = Number(stats?.totals?.list?.signedUp) || 0;
   const hasSales = orders.some((o) => SHOWN_STATUSES.has(o?.status));
   const listDetail = totals.listInCapacity > 0 ? `Incluye ${intFmt(totals.listInCapacity)} de lista` : '';
+  const doorPct = door.status === 'ok' && door.checkins > 0 ? attendancePct([{ eventId: id, checkins: door.checkins }], orders) : null;
+  const doorDetail =
+    door.status === 'error' ? 'Sin datos de la puerta'
+      : door.status === 'loading' ? ' '
+      : door.checkins === 0 ? 'Aún no ha entrado nadie'
+      : doorPct !== null ? `${doorPct} % de las entradas` : undefined;
 
   return (
     <div className="nv-summary">
-      <div className="nv-kpi-grid">
+      <div className="nv-kpi-grid nv-kpi-grid-5">
         <Kpi
           label="Ingresos para el club"
           value={eur(totals.cents)}
@@ -293,6 +378,11 @@ export default function EventSummaryTab() {
           detail={stats ? (listEnabled ? 'Apuntados por promotores' : 'La lista no está activada') : 'Sin datos de la lista'}
         />
         <Kpi label="Marcados como Voy" value={intFmt(attendeesCount(event))} detail="En la app" />
+        <Kpi
+          label="Check-ins"
+          value={door.status === 'ok' ? intFmt(door.checkins) : door.status === 'loading' ? '…' : '—'}
+          detail={doorDetail}
+        />
       </div>
 
       <div className="nv-summary-cols">
@@ -309,9 +399,10 @@ export default function EventSummaryTab() {
           )}
           <SalesCard event={event} sales={sales.data} />
         </div>
-        <aside className="nv-summary-side" aria-label="Promotores y pedidos">
+        <aside className="nv-summary-side" aria-label="Puerta, promotores y pedidos">
+          <DoorCard id={id} door={door} />
           <TopPromoters id={id} stats={stats} />
-          <LatestOrders orders={orders} stats={stats} />
+          <LatestOrders orders={orders} stats={stats} clubId={sales.data.clubId} id={id} />
         </aside>
       </div>
     </div>
