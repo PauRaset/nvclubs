@@ -8,6 +8,8 @@
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { API_BASE } from '@/lib/apiBase';
+import AuthCard from '@/components/AuthCard';
+import { Button, Input } from '@/components/ui';
 
 const MIN_PASSWORD = 8;
 
@@ -54,23 +56,13 @@ function RequestLinkForm() {
   }
 
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: 14 }}>
+    <form onSubmit={submit} className="nv-auth-form">
       <p className="nv-muted" style={{ margin: 0, lineHeight: 1.6 }}>
         Escribe el email de tu cuenta y te enviaremos un enlace para crear una contraseña nueva.
       </p>
-      <label className="nv-label" htmlFor="reset-email">Email</label>
-      <input
-        id="reset-email"
-        type="email"
-        autoComplete="email"
-        className="nv-input"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-      />
+      <Input id="reset-email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tu@email.com" />
       {error && <p role="alert" className="nv-notice nv-notice-error" style={{ margin: 0 }}>{error}</p>}
-      <button type="submit" disabled={sending} className="nv-btn nv-btn-primary nv-btn-block">
-        {sending ? 'Enviando…' : 'Enviar enlace'}
-      </button>
+      <Button type="submit" block loading={sending}>{sending ? 'Enviando…' : 'Enviar enlace'}</Button>
     </form>
   );
 }
@@ -108,43 +100,24 @@ function NewPasswordForm({ token }) {
 
   if (done) {
     return (
-      <div style={{ display: 'grid', gap: 14 }}>
+      <div className="nv-auth-form">
         <p role="status" className="nv-notice nv-notice-success" style={{ margin: 0 }}>
           Contraseña cambiada. Ya puedes entrar con la nueva.
         </p>
-        <a href="/login" className="nv-btn nv-btn-primary nv-btn-block">Ir a iniciar sesión</a>
+        <Button href="/login" block>Ir a iniciar sesión</Button>
       </div>
     );
   }
 
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: 14 }}>
-      <label className="nv-label" htmlFor="reset-password">Contraseña nueva</label>
-      <input
-        id="reset-password"
-        type="password"
-        autoComplete="new-password"
-        className="nv-input"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-      />
-      <label className="nv-label" htmlFor="reset-confirm">Repite la contraseña</label>
-      <input
-        id="reset-confirm"
-        type="password"
-        autoComplete="new-password"
-        className="nv-input"
-        value={confirm}
-        onChange={(e) => setConfirm(e.target.value)}
-      />
-      <p className="nv-small nv-muted" style={{ margin: 0 }}>Mínimo {MIN_PASSWORD} caracteres.</p>
+    <form onSubmit={submit} className="nv-auth-form">
+      <Input id="reset-password" label="Contraseña nueva" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} hint={`Mínimo ${MIN_PASSWORD} caracteres.`} />
+      <Input id="reset-confirm" label="Repite la contraseña" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
       {error && <p role="alert" className="nv-notice nv-notice-error" style={{ margin: 0 }}>{error}</p>}
       {error && error.includes('caducado') && (
         <a href="/login/reset" className="nv-link-accent">Pedir un enlace nuevo</a>
       )}
-      <button type="submit" disabled={saving} className="nv-btn nv-btn-primary nv-btn-block">
-        {saving ? 'Guardando…' : 'Guardar contraseña'}
-      </button>
+      <Button type="submit" block loading={saving}>{saving ? 'Guardando…' : 'Guardar contraseña'}</Button>
     </form>
   );
 }
@@ -154,23 +127,17 @@ function ResetInner() {
   const token = sp.get('token') || '';
 
   return (
-    <main className="nv-page">
-      <div className="nv-shell" style={{ maxWidth: 460 }}>
-        <section className="nv-card" style={{ display: 'grid', gap: 16 }}>
-          <a href="/login" className="nv-link-accent" style={{ fontSize: 14 }}>← Volver a iniciar sesión</a>
-          <h1 className="nv-h1" style={{ margin: 0 }}>
-            {token ? 'Crea una contraseña nueva' : 'Recuperar contraseña'}
-          </h1>
-          {token ? <NewPasswordForm token={token} /> : <RequestLinkForm />}
-        </section>
-      </div>
-    </main>
+    <AuthCard label="Recuperar contraseña">
+      <a href="/login" className="nv-page-back"><span aria-hidden="true">←</span> Volver a iniciar sesión</a>
+      <h1 className="nv-auth-title">{token ? 'Crea una contraseña nueva' : 'Recuperar contraseña'}</h1>
+      {token ? <NewPasswordForm token={token} /> : <RequestLinkForm />}
+    </AuthCard>
   );
 }
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<main className="nv-page" />}>
+    <Suspense fallback={<main className="nv-auth" />}>
       <ResetInner />
     </Suspense>
   );
