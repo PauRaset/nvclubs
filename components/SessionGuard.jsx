@@ -5,8 +5,7 @@
 //   - Interceptor de fetch: cualquier petición con sesión no válida, al login.
 //   - Caducidad del JWT: al llegar su exp, o al volver a la pestaña con el
 //     token ya caducado, al login sin esperar a que falle una petición.
-// Las rutas públicas que comparten layout (/purchase/*, páginas de Stripe para
-// el comprador) pasan sin nada de esto.
+// Las rutas públicas (lib/session.js) pasan sin nada de esto.
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import RequireClub from '@/components/RequireClub';

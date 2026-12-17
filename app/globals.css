@@ -1676,3 +1676,13 @@ body:has(.nv-info[open]) .nv-env-badge { display: none; }
 .nv-auth-password > a { justify-self: end; }
 .nv-auth-foot { margin: 0; text-align: center; }
 @media (max-width: 640px) { .nv-auth { place-items: start center; padding-top: 40px; } .nv-auth-card { padding: 20px; } }
+
+/* ── Páginas del comprador (/purchase/*) ─────────────────────── */
+.nv-purchase { display: grid; justify-items: center; gap: 14px; text-align: center; }
+.nv-purchase .nv-auth-title { margin: 0; }
+.nv-purchase-text p { margin: 0; color: var(--nv-text-2); line-height: 1.5; }
+.nv-purchase-icon { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 32px; font-weight: 900; }
+.nv-purchase-icon.is-ok { background: var(--nv-success-soft); color: var(--nv-success); border: 1px solid var(--nv-success); }
+.nv-purchase-icon.is-cancel { background: var(--nv-surface-2); color: var(--nv-text-2); border: 1px solid var(--nv-border); }
+.nv-purchase-icon.is-wait { background: var(--nv-surface-2); color: var(--nv-accent); border: 1px solid var(--nv-border); }
+.nv-purchase-icon .nv-btn-spinner { width: 24px; height: 24px; }

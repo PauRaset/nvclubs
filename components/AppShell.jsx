@@ -4,7 +4,6 @@
 //   - Móvil (< 900 px): barra inferior fija (Inicio · Eventos · Puerta · Fotos · Más);
 //     «Más» abre una hoja con el resto, Perfil y Cerrar sesión.
 // El padding y el ancho máximo del contenido los pone solo este componente.
-// /purchase/* (comprador de entradas) se pinta sin el menú del club.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -149,29 +148,24 @@ function BottomNav({ pathname, moreOpen, onMore }) {
 
 export default function AppShell({ children }) {
   const pathname = usePathname() || '/';
-  const bare = pathname.startsWith('/purchase'); // comprador: sin menú del club
   const [clubName, setClubName] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
   const closeMore = useCallback(() => setMoreOpen(false), []);
 
   useEffect(() => {
-    if (bare) return undefined;
     let cancelled = false;
     getMyClub().then((club) => { if (!cancelled) setClubName(clubDisplayName(club)); });
     return () => { cancelled = true; };
-  }, [bare]);
+  }, []);
 
   // Toasts y aviso de entorno se colocan por encima de la barra inferior.
   useEffect(() => {
-    if (bare) return undefined;
     document.body.setAttribute('data-nv-bottom-nav', '');
     return () => document.body.removeAttribute('data-nv-bottom-nav');
-  }, [bare]);
+  }, []);
 
   // Al navegar se cierra la hoja «Más».
   useEffect(() => { setMoreOpen(false); }, [pathname]);
-
-  if (bare) return children;
 
   return (
     <div className="nv-app">
