@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import ScannerCheckin from '@/components/ScannerCheckin';
 import { API_BASE } from '@/lib/apiBase';
 import { confirmDialog, toast } from '@/components/Toast';
-import { clubSessionState } from '@/lib/session';
+import { clubSessionState, readToken } from '@/lib/session';
+import { fmtRange } from '@/lib/scannerFormat';
 
 const KEY_STORAGE = 'nv_scanner_key';
 const EVENT_STORAGE = 'nv_scanner_event';
@@ -15,30 +16,27 @@ const lsGet = (k) => { try { return window.localStorage.getItem(k) || ''; } catc
 const lsSet = (k, v) => { try { window.localStorage.setItem(k, v); } catch {} };
 const lsDel = (k) => { try { window.localStorage.removeItem(k); } catch {} };
 
-// "jue 1 oct · 12:00"
-const dayFmt = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
-const timeFmt = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' });
-const toDate = (d) => {
-  if (!d) return null;
-  const dt = new Date(d);
-  return Number.isNaN(dt.getTime()) ? null : dt;
-};
-const fmtDay = (dt) => {
-  const p = Object.fromEntries(dayFmt.formatToParts(dt).map(({ type, value }) => [type, value.replace(/\.$/, '')]));
-  return `${p.weekday} ${p.day} ${p.month}`;
-};
-const fmtDate = (d) => {
-  const dt = toDate(d);
-  return dt ? `${fmtDay(dt)} · ${timeFmt.format(dt)}` : '';
-};
-// Si acaba el mismo día solo se muestra la hora de fin: "jue 1 oct · 12:00 – 19:00"
-const fmtRange = (start, end) => {
-  const s = toDate(start);
-  const e = toDate(end);
-  if (!s) return '';
-  if (!e) return fmtDate(s);
-  return `${fmtDate(s)} – ${s.toDateString() === e.toDateString() ? timeFmt.format(e) : fmtDate(e)}`;
-};
+// Tres accesos a la puerta:
+//   - clave del escáner (?k= o guardada en este móvil): x-scanner-key, como siempre;
+//   - sesión del club («Abrir puerta» del panel) sin clave en el móvil: se usa la
+//     clave del club que da /api/clubs/mine, solo en memoria (no se guarda);
+//   - equipo de puerta (usuario + PIN): vive en /puerta/[slug], no aquí.
+async function clubScannerKey() {
+  if (clubSessionState() !== 'ok') return '';
+  try {
+    const r = await fetch(`${API_BASE}/api/clubs/mine`, {
+      headers: { Authorization: `Bearer ${readToken()}` },
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!r.ok) return '';
+    const data = await r.json().catch(() => null);
+    const club = Array.isArray(data) ? data[0] : data;
+    return typeof club?.scannerApiKey === 'string' ? club.scannerApiKey.trim() : '';
+  } catch {
+    return '';
+  }
+}
 
 export default function ScannerPage() {
   const backend = API_BASE;
@@ -48,6 +46,7 @@ export default function ScannerPage() {
   const [phase, setPhase] = useState('loading');
   const [key, setKey] = useState('');
   const [keyInput, setKeyInput] = useState('');
+  const [fromClub, setFromClub] = useState(false); // clave del club por la sesión del panel (no guardada)
 
   // Selección de evento
   const [events, setEvents] = useState([]);
@@ -118,40 +117,48 @@ export default function ScannerPage() {
       window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     }
 
-    const stored = fromUrl || lsGet(KEY_STORAGE);
-    // Sin clave: se pide (el evento pedido se aplica al guardarla).
-    if (!stored) { setPhase('setup'); return; }
-    setKey(stored);
+    // Con la clave decidida: evento pedido (?event=), guardado o elegir.
+    const boot = (stored) => {
+      setKey(stored);
 
-    const savedId = lsGet(EVENT_STORAGE);
+      const savedId = lsGet(EVENT_STORAGE);
 
-    if (wanted && wanted !== savedId) {
-      // Evento pedido distinto del guardado: se espera a la lista para comprobarlo.
-      setPhase('events');
-      loadEvents(stored).then((list) => {
-        if (applyWantedEvent(list, wanted)) return;
-        const saved = savedId && list ? list.find((e) => String(e._id) === savedId) : null;
-        if (saved) pickEvent(saved);
-      });
-      return;
-    }
-    if (!savedId) { setPhase('events'); loadEvents(stored); return; }
-
-    // Hay evento guardado: lo usamos y refrescamos el título si la lista carga.
-    setEvent({ _id: savedId, title: lsGet(EVENT_TITLE_STORAGE) });
-    setPhase('scan');
-    loadEvents(stored).then((list) => {
-      if (!list) return;
-      const found = list.find((e) => String(e._id) === savedId);
-      if (found) {
-        setEvent({ _id: savedId, title: found.title || '' });
-        lsSet(EVENT_TITLE_STORAGE, found.title || '');
-      } else {
-        // El evento ya no está vigente: volver a elegir.
-        lsDel(EVENT_STORAGE); lsDel(EVENT_TITLE_STORAGE);
-        setEvent(null);
+      if (wanted && wanted !== savedId) {
+        // Evento pedido distinto del guardado: se espera a la lista para comprobarlo.
         setPhase('events');
+        loadEvents(stored).then((list) => {
+          if (applyWantedEvent(list, wanted)) return;
+          const saved = savedId && list ? list.find((e) => String(e._id) === savedId) : null;
+          if (saved) pickEvent(saved);
+        });
+        return;
       }
+      if (!savedId) { setPhase('events'); loadEvents(stored); return; }
+
+      // Hay evento guardado: lo usamos y refrescamos el título si la lista carga.
+      setEvent({ _id: savedId, title: lsGet(EVENT_TITLE_STORAGE) });
+      setPhase('scan');
+      loadEvents(stored).then((list) => {
+        if (!list) return;
+        const found = list.find((e) => String(e._id) === savedId);
+        if (found) {
+          setEvent({ _id: savedId, title: found.title || '' });
+          lsSet(EVENT_TITLE_STORAGE, found.title || '');
+        } else {
+          // El evento ya no está vigente: volver a elegir.
+          lsDel(EVENT_STORAGE); lsDel(EVENT_TITLE_STORAGE);
+          setEvent(null);
+          setPhase('events');
+        }
+      });
+    };
+
+    const stored = fromUrl || lsGet(KEY_STORAGE);
+    if (stored) { boot(stored); return; }
+    // Sin clave en el móvil: con la sesión del club abierta se usa la del club;
+    // si no, se pide (el evento pedido se aplica al guardarla).
+    clubScannerKey().then((k) => {
+      if (k) { setFromClub(true); boot(k); } else setPhase('setup');
     });
   }, [loadEvents, applyWantedEvent, pickEvent]);
 
@@ -212,7 +219,7 @@ export default function ScannerPage() {
         scannerKey={key}
         eventId={event?._id || ''}
         eventTitle={event ? event.title || 'Evento seleccionado' : ''}
-        onChangeKey={changeKey}
+        onChangeKey={fromClub ? undefined : changeKey}
         onChangeEvent={changeEvent}
         onExit={exitScanner}
       />
@@ -297,7 +304,11 @@ export default function ScannerPage() {
               </button>
             )}
 
-            <button type="button" className="nvs-link" onClick={changeKey}>Cambiar clave</button>
+            {fromClub ? (
+              <p className="nvs-help">Entras con la sesión de tu club en este dispositivo.</p>
+            ) : (
+              <button type="button" className="nvs-link" onClick={changeKey}>Cambiar clave</button>
+            )}
           </div>
         )}
       </div>
