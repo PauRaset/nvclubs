@@ -6,6 +6,7 @@
 // Sin datos personales: del usuario solo se muestra un identificador corto.
 import { useEffect, useMemo, useState } from 'react';
 import RequireClub from '@/components/RequireClub';
+import { Badge, Button, Card, EmptyState, ErrorState, Input, PageHeader, Select, Skeleton, Table } from '@/components/ui';
 import { getUser } from '@/lib/apiClient';
 import { describePromotionsError } from '@/lib/promotionsCatalog';
 import { readToken } from '@/lib/session';
@@ -14,9 +15,9 @@ import { API_BASE } from '@/lib/apiBase';
 const LIMIT = 200;
 
 const REWARD_GIVEN = {
-  standard: { label: 'Premio normal', className: 'nv-badge nv-badge-success' },
-  minor: { label: 'Premio para menores', className: 'nv-badge nv-badge-indigo' },
-  none: { label: 'Sin premio (menor)', className: 'nv-badge nv-badge-warn' },
+  standard: { label: 'Premio normal', tone: 'success' },
+  minor: { label: 'Premio para menores', tone: 'info' },
+  none: { label: 'Sin premio (menor)', tone: 'warning' },
 };
 
 const FILTERS = [
@@ -74,6 +75,7 @@ async function fetchRedemptions(clubId) {
 export default function PromotionRedemptionsPage() {
   const [state, setState] = useState({ status: 'loading', items: [], error: '' });
   const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
 
   async function load() {
     const clubId = extractClubId();
@@ -104,113 +106,97 @@ export default function PromotionRedemptionsPage() {
     return c;
   }, [state.items]);
 
-  const visible = filter === 'all' ? state.items : state.items.filter((r) => rewardGivenOf(r) === filter);
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return state.items.filter((r) => {
+      if (filter !== 'all' && rewardGivenOf(r) !== filter) return false;
+      if (!term) return true;
+      return [`nivel ${r.levelNumber}`, r.levelTitle, r.rewardTitle, shortUserId(r.userId)]
+        .some((v) => String(v || '').toLowerCase().includes(term));
+    });
+  }, [state.items, filter, query]);
+
+  const columns = [
+    { key: 'date', label: 'Fecha', render: (r) => <span style={{ whiteSpace: 'nowrap' }}>{formatDate(r.redeemedAt)}</span> },
+    { key: 'level', label: 'Nivel', align: 'wrap', render: (r) => <>Nivel {r.levelNumber}{r.levelTitle ? <span className="nv-muted"> · {r.levelTitle}</span> : null}</> },
+    { key: 'reward', label: 'Premio dado', align: 'wrap', render: (r) => (rewardGivenOf(r) === 'none' ? <span className="nv-muted">—</span> : r.rewardTitle || '—') },
+    { key: 'kind', label: 'Tipo', render: (r) => <Badge tone={REWARD_GIVEN[rewardGivenOf(r)].tone}>{REWARD_GIVEN[rewardGivenOf(r)].label}</Badge> },
+    { key: 'user', label: 'Cliente', render: (r) => <span className="nv-mono" title="Identificador corto del cliente">{shortUserId(r.userId)}</span> },
+  ];
+  const keyOf = (r, i) => `${r.userId || 'u'}-${r.levelNumber}-${r.redeemedAt || i}`;
 
   return (
     <RequireClub>
-      <div className="nv-page">
-        <div className="nv-shell">
-          <header style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
-            <div>
-              <a href="/promotions" className="nv-link-accent" style={{ fontSize: 14 }}>
-                ← Promociones
-              </a>
-              <h1 className="nv-h1" style={{ marginTop: 8 }}>Canjes</h1>
-              <p className="nv-muted" style={{ margin: '6px 0 0', maxWidth: 720, lineHeight: 1.6 }}>
-                Premios canjeados por los clientes al completar un nivel y qué premio se dio. Los menores de 18 reciben
-                el premio para menores, o el normal si es apto; si el nivel no tiene ninguno, lo completan sin premio.
-              </p>
+      <div className="nv-stack">
+        <PageHeader
+          back={{ href: '/promotions', label: 'Promociones' }}
+          title="Canjes"
+          subtitle="Premios que han conseguido los clientes al completar un nivel. Los menores reciben el premio para menores, o el normal si es apto."
+          actions={<Button variant="secondary" onClick={load} loading={state.status === 'loading' && state.items.length > 0}>Actualizar</Button>}
+        />
+
+        {state.status === 'error' ? (
+          <Card><ErrorState title="No se han podido cargar los canjes" message={state.error} onRetry={load} /></Card>
+        ) : state.status === 'loading' && state.items.length === 0 ? (
+          <Card aria-busy="true"><Skeleton lines={6} height={36} /></Card>
+        ) : state.items.length === 0 ? (
+          <Card>
+            <EmptyState title="Todavía no hay canjes" description="Aparecerán aquí cuando un cliente complete un nivel y canjee su premio." />
+          </Card>
+        ) : (
+          <>
+            <div className="nv-filters">
+              <div className="nv-filters-search">
+                <Input
+                  label="Buscar"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Nivel, premio o cliente (#…)"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="nv-filters-select">
+                <Select label="Premio dado" value={filter} onChange={(e) => setFilter(e.target.value)}>
+                  {FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label} ({counts[f.value]})</option>)}
+                </Select>
+              </div>
             </div>
-            <button type="button" className="nv-btn nv-btn-ghost" onClick={load} disabled={state.status === 'loading'}>
-              {state.status === 'loading' ? 'Cargando…' : 'Actualizar'}
-            </button>
-          </header>
 
-          {state.status === 'error' && (
-            <p role="alert" className="nv-notice nv-notice-error" style={{ margin: 0 }}>
-              {state.error}
-            </p>
-          )}
+            <Card padding="none" className="nv-only-desktop">
+              <Table columns={columns} rows={visible} rowKey={keyOf} empty="Ningún canje coincide con la búsqueda o el filtro." caption="Canjes" />
+            </Card>
 
-          {state.status === 'loading' && state.items.length === 0 && (
-            <section className="nv-card" style={{ display: 'grid', gap: 10 }}>
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="nv-skeleton" style={{ height: 40, borderRadius: 10 }} />
-              ))}
-            </section>
-          )}
-
-          {state.status === 'ok' && state.items.length === 0 && (
-            <section className="nv-card">
-              <div style={{ fontWeight: 800, fontSize: 18 }}>Todavía no hay canjes</div>
-              <p className="nv-muted" style={{ margin: '8px 0 0' }}>
-                Aparecerán aquí cuando un cliente complete un nivel y canjee su premio.
-              </p>
-            </section>
-          )}
-
-          {state.status === 'ok' && state.items.length > 0 && (
-            <>
-              <div role="group" aria-label="Filtrar por premio dado" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.value}
-                    type="button"
-                    aria-pressed={filter === f.value}
-                    onClick={() => setFilter(f.value)}
-                    className={`nv-btn ${filter === f.value ? 'nv-btn-primary' : 'nv-btn-ghost'}`}
-                  >
-                    {f.label} · {counts[f.value]}
-                  </button>
-                ))}
-              </div>
-
-              <div className="nv-table-wrap">
-                <table className="nv-table">
-                  <thead>
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Nivel</th>
-                      <th>Premio dado</th>
-                      <th>Tipo</th>
-                      <th>Cliente</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visible.map((r, i) => {
-                      const kind = rewardGivenOf(r);
-                      return (
-                        <tr key={`${r.userId || 'u'}-${r.levelNumber}-${r.redeemedAt || i}`}>
-                          <td style={{ whiteSpace: 'nowrap' }}>{formatDate(r.redeemedAt)}</td>
-                          <td>
-                            Nivel {r.levelNumber}
-                            {r.levelTitle ? <span className="nv-muted"> · {r.levelTitle}</span> : null}
-                          </td>
-                          <td>{kind === 'none' ? <span className="nv-muted">—</span> : r.rewardTitle || '—'}</td>
-                          <td>
-                            <span className={REWARD_GIVEN[kind].className}>{REWARD_GIVEN[kind].label}</span>
-                          </td>
-                          <td className="nv-mono" title="Identificador corto del cliente">
-                            {shortUserId(r.userId)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {visible.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="nv-muted">No hay canjes de este tipo.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {state.items.length >= LIMIT && (
-                <p className="nv-small nv-muted" style={{ margin: 0 }}>Se muestran los {LIMIT} canjes más recientes.</p>
+            <div className="nv-only-mobile">
+              {visible.length === 0 ? (
+                <Card><p className="nv-muted" style={{ margin: 0 }}>Ningún canje coincide con la búsqueda o el filtro.</p></Card>
+              ) : (
+                <ul className="nv-cards">
+                  {visible.map((r, i) => {
+                    const kind = rewardGivenOf(r);
+                    return (
+                      <li key={keyOf(r, i)} className="nv-card nv-card-sm nv-mini-card">
+                        <div className="nv-mini-card-top">
+                          <strong>Nivel {r.levelNumber}{r.levelTitle ? ` · ${r.levelTitle}` : ''}</strong>
+                          <Badge tone={REWARD_GIVEN[kind].tone}>{REWARD_GIVEN[kind].label}</Badge>
+                        </div>
+                        <div>{kind === 'none' ? <span className="nv-muted">Sin premio</span> : r.rewardTitle || '—'}</div>
+                        <div className="nv-mini-card-meta">
+                          <span>{formatDate(r.redeemedAt)}</span>
+                          <span className="nv-mono">{shortUserId(r.userId)}</span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
-            </>
-          )}
-        </div>
+            </div>
+
+            {state.items.length >= LIMIT && (
+              <p className="nv-small nv-muted" style={{ margin: 0 }}>Se muestran los {LIMIT} canjes más recientes.</p>
+            )}
+          </>
+        )}
       </div>
     </RequireClub>
   );
