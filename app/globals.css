@@ -1552,3 +1552,65 @@ body:has(.nv-info[open]) .nv-env-badge { display: none; }
 @media (max-width: 640px) {
   .nv-settings-tabs .nv-tab { flex: 1 1 0; justify-content: center; padding: 0 6px; }
 }
+
+/* Fase 2D · Promociones: lista de niveles */
+.nv-notice-row { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 10px 12px 10px 14px; }
+.nv-levels { list-style: none; margin: 0; padding: 0; }
+.nv-level { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 14px 16px; border-top: 1px solid var(--nv-border); }
+.nv-level:first-child { border-top: 0; }
+.nv-level[aria-busy="true"] { opacity: .6; }
+.nv-level-num { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; background: var(--nv-surface-2); border: 1px solid var(--nv-border-strong); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--nv-text-2); }
+.nv-level-main { display: grid; gap: 4px; min-width: 0; }
+.nv-level-title { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-width: 0; }
+.nv-level-link { color: var(--nv-text); font-weight: 800; font-size: var(--nv-fs-md); text-decoration: none; overflow-wrap: anywhere; }
+.nv-level-link:hover { text-decoration: underline; }
+.nv-level-meta { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; color: var(--nv-muted); font-size: var(--nv-fs-sm); }
+.nv-level-meta strong { color: var(--nv-text-2); font-weight: 600; }
+.nv-level-menu { display: flex; align-items: center; gap: 8px; }
+.nv-level-draft { grid-column: 2 / -1; margin-top: 10px; }
+.nv-chip-warn { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: var(--nv-r-pill); background: var(--nv-warning-soft); border: 1px solid rgba(251, 191, 36, 0.28); color: var(--nv-warning); font-size: var(--nv-fs-xs); font-weight: 700; white-space: nowrap; }
+.nv-minor { display: grid; gap: 12px; }
+.nv-minor.is-draft { padding: 14px; border-radius: 12px; border: 1px dashed var(--nv-cyan-border); background: var(--nv-cyan-soft); }
+.nv-minor.is-draft.is-error { border: 1px solid rgba(248, 113, 113, 0.55); background: var(--nv-danger-soft); }
+.nv-minor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .nv-level { padding: 12px; gap: 4px 10px; grid-template-columns: 32px minmax(0, 1fr) auto; }
+  .nv-level-num { width: 32px; height: 32px; }
+  .nv-level-draft { grid-column: 1 / -1; }
+}
+
+/* Fase 2D · Editor de nivel (crear y editar) */
+.nv-level-editor { padding-bottom: 8px; }
+.nv-collapse { padding: 0; }
+.nv-collapse-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; border-radius: var(--nv-r-card); min-height: 56px; }
+.nv-collapse-head:focus-visible { outline: 2px solid var(--nv-cyan); outline-offset: -2px; }
+.nv-collapse-title { display: grid; gap: 4px; min-width: 0; }
+.nv-collapse-title .nv-card-subtitle { margin: 0; }
+.nv-collapse-icon { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--nv-border-strong); color: var(--nv-text-2); font-size: 18px; line-height: 1; }
+.nv-collapse-body { padding: 0 20px 20px; }
+.nv-collapse.is-error { border-color: rgba(248, 113, 113, 0.55); }
+.nv-missions { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.nv-mission { border: 1px solid var(--nv-border); border-radius: 12px; background: var(--nv-surface-2); }
+.nv-mission.is-open { border-color: var(--nv-cyan-border); }
+.nv-mission.is-error { border-color: rgba(248, 113, 113, 0.55); }
+.nv-mission-head { display: flex; align-items: center; gap: 8px 12px; padding: 10px 12px; }
+.nv-mission-toggle { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; min-height: 44px; }
+.nv-mission-toggle:focus-visible { outline: 2px solid var(--nv-cyan); outline-offset: 2px; border-radius: 8px; }
+.nv-mission-summary { display: grid; gap: 4px; min-width: 0; }
+.nv-mission-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-mission-title.is-empty { color: var(--nv-muted); }
+.nv-mission-meta { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; color: var(--nv-muted); font-size: var(--nv-fs-sm); }
+.nv-mission-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.nv-mission-error { margin: 0; padding: 0 12px 12px; }
+.nv-mission-body { display: grid; gap: 14px; padding: 14px 12px 14px; border-top: 1px solid var(--nv-border); }
+.nv-mission-photo { display: grid; gap: 14px; padding: 14px; border-radius: 12px; border: 1px solid var(--nv-cyan-border); background: var(--nv-cyan-soft); }
+.nv-mission-photo.is-error { border-color: rgba(248, 113, 113, 0.55); background: var(--nv-danger-soft); }
+.nv-mission-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .nv-collapse-head { padding: 14px 16px; }
+  .nv-collapse-body { padding: 0 16px 16px; }
+  .nv-mission-head { flex-wrap: wrap; }
+  .nv-mission-toggle { flex-basis: 100%; }
+  .nv-mission-actions { margin-left: auto; }
+  .nv-mission-title { white-space: normal; }
+}
