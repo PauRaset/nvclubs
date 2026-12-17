@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  attendeesCount,
   eventSales,
   isFreeListOrder,
   isPaidListOrder,
@@ -179,4 +180,13 @@ test('orderLabel: tandas y lista (con el nombre del promotor si se conoce)', () 
   assert.equal(orderLabel(orders[3]), 'Lista · PAU × 1');
   assert.equal(orderLabel(orders[3], 'Pau'), 'Lista · PAU (Pau) × 1');
   assert.equal(orderLabel(orders[7], 'Laura'), 'Lista · LAURA (Laura) × 1');
+});
+
+test('attendeesCount: el contador manda; el array solo de respaldo', () => {
+  assert.equal(attendeesCount({ attendeesCount: 12 }), 12);
+  assert.equal(attendeesCount({ attendeesCount: 3, attendees: ['a'] }), 3);
+  assert.equal(attendeesCount({ attendeesCount: 0, attendees: ['a', 'b'] }), 0);
+  assert.equal(attendeesCount({ attendees: ['a', 'b'] }), 2);
+  assert.equal(attendeesCount({}), 0);
+  assert.equal(attendeesCount(null), 0);
 });
