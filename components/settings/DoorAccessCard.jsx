@@ -24,7 +24,7 @@ async function copy(text, okMsg) {
   }
 }
 
-export default function DoorAccessCard({ clubId, clubName, initialKey = '' }) {
+export default function DoorAccessCard({ clubId, clubName, initialKey = '', embedded = false }) {
   const [key, setKey] = useState(initialKey);
   const [revealed, setRevealed] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -67,8 +67,8 @@ export default function DoorAccessCard({ clubId, clubName, initialKey = '' }) {
 
   const waText = `Acceso a la puerta${clubName ? ` de ${clubName}` : ''} en NightVibe. Abre este enlace en tu móvil para validar entradas: ${link}`;
 
-  return (
-    <Card title="Acceso a la puerta" subtitle="Los porteros validan las entradas desde su móvil, sin entrar en tu cuenta.">
+  const body = (
+    <>
       {!key ? (
         <div className="nv-door-empty">
           <p className="nv-muted" style={{ margin: 0 }}>Todavía no hay clave de la puerta.</p>
@@ -126,6 +126,14 @@ export default function DoorAccessCard({ clubId, clubName, initialKey = '' }) {
           </div>
         </div>
       )}
+    </>
+  );
+
+  // embedded: dentro del desplegable «Acceso antiguo con clave» (sin tarjeta propia).
+  if (embedded) return body;
+  return (
+    <Card title="Acceso a la puerta" subtitle="Los porteros validan las entradas desde su móvil, sin entrar en tu cuenta.">
+      {body}
     </Card>
   );
 }

@@ -1513,3 +1513,12 @@ body:has(.nv-info[open]) .nv-env-badge { display: none; }
 .nv-purchase-icon.is-cancel { background: var(--nv-surface-2); color: var(--nv-text-2); border: 1px solid var(--nv-border); }
 .nv-purchase-icon.is-wait { background: var(--nv-surface-2); color: var(--nv-accent); border: 1px solid var(--nv-border); }
 .nv-purchase-icon .nv-btn-spinner { width: 24px; height: 24px; }
+
+/* ── Equipo de puerta (Club y ajustes) ───────────────────────── */
+.nv-pin-dialog { max-width: 420px; }
+.nv-pin-big { font-family: var(--font-geist-mono, ui-monospace, monospace); font-size: 44px; font-weight: 800; letter-spacing: 0.12em; text-align: center; padding: 18px 12px; border-radius: var(--nv-r-card); background: var(--nv-surface-2); border: 1px solid var(--nv-border-strong); color: var(--nv-text); font-variant-numeric: tabular-nums; }
+.nv-legacy-title { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .nv-card-head-wrap > .nv-card-head { flex-direction: column; align-items: stretch; }
+  .nv-card-head-wrap > .nv-card-head .nv-card-actions .nv-btn { width: 100%; }
+}
