@@ -772,7 +772,7 @@ a.nv-tab { text-decoration: none; }
 .nv-kpi-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .nv-kpi-grid > .nv-kpi { min-width: 0; }
 .nv-kpi-grid-3 > .nv-kpi:first-child { grid-column: 1 / -1; }
-.nv-kpi-grid-5 > .nv-kpi:first-child { grid-column: 1 / -1; }
+@media (max-width: 899px) { .nv-kpi-grid-5 > .nv-kpi:first-child { grid-column: 1 / -1; } }
 @media (min-width: 900px) {
   .nv-kpi-grid.nv-kpi-grid-5 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .nv-kpi-grid-5 > .nv-kpi { grid-column: span 2; }
