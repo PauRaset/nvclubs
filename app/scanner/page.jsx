@@ -17,26 +17,18 @@ const lsSet = (k, v) => { try { window.localStorage.setItem(k, v); } catch {} };
 const lsDel = (k) => { try { window.localStorage.removeItem(k); } catch {} };
 
 // Tres accesos a la puerta:
-//   - clave del escáner (?k= o guardada en este móvil): x-scanner-key, como siempre;
-//   - sesión del club («Abrir puerta» del panel) sin clave en el móvil: se usa la
-//     clave del club que da /api/clubs/mine, solo en memoria (no se guarda);
-//   - equipo de puerta (usuario + PIN): vive en /puerta/[slug], no aquí.
-async function clubScannerKey() {
-  if (clubSessionState() !== 'ok') return '';
-  try {
-    const r = await fetch(`${API_BASE}/api/clubs/mine`, {
-      headers: { Authorization: `Bearer ${readToken()}` },
-      credentials: 'include',
-      cache: 'no-store',
-    });
-    if (!r.ok) return '';
-    const data = await r.json().catch(() => null);
-    const club = Array.isArray(data) ? data[0] : data;
-    return typeof club?.scannerApiKey === 'string' ? club.scannerApiKey.trim() : '';
-  } catch {
-    return '';
-  }
-}
+//   - clave del escáner en la dirección (?k=): x-scanner-key, como siempre;
+//   - sesión del panel del club («Abrir puerta»): Authorization con el token del
+//     panel, que /api/checkin acepta para su club (no se usa ni se guarda la clave);
+//   - clave guardada en este móvil: x-scanner-key, como siempre.
+//   (El equipo de puerta con usuario + PIN vive en /puerta/[slug].)
+// Con la sesión del panel caducada NO se manda al login: se avisa y se puede
+// pegar la clave o volver a entrar en el panel.
+const CLUB = { type: 'club' };
+const keyAccess = (key) => ({ type: 'key', key });
+const headersFor = (access) => (access?.type === 'club'
+  ? { Authorization: `Bearer ${readToken()}` }
+  : { 'x-scanner-key': access?.key || '' });
 
 export default function ScannerPage() {
   const backend = API_BASE;
@@ -44,9 +36,10 @@ export default function ScannerPage() {
 
   // loading | setup | events | scan
   const [phase, setPhase] = useState('loading');
-  const [key, setKey] = useState('');
+  const [access, setAccess] = useState(null); // { type: 'key', key } | { type: 'club' }
   const [keyInput, setKeyInput] = useState('');
-  const [fromClub, setFromClub] = useState(false); // clave del club por la sesión del panel (no guardada)
+  const [notice, setNotice] = useState(''); // aviso encima del formulario de la clave
+  const fromClub = access?.type === 'club';
 
   // Selección de evento
   const [events, setEvents] = useState([]);
@@ -55,10 +48,25 @@ export default function ScannerPage() {
   // ?event={id} (desde «Abrir puerta» del portal): se preselecciona cuando carga la lista.
   const wantedEventRef = useRef('');
 
-  const loadEvents = useCallback(async (scannerKey) => {
+  // Sesión del panel caducada: a pedir la clave, con aviso (nunca al login).
+  const clubSessionLost = useCallback(() => {
+    setAccess(null);
+    setEvent(null);
+    setEvents([]);
+    setEventsState('idle');
+    setNotice('Tu sesión del panel ha caducado. Vuelve a entrar en el panel o pega la clave de la puerta.');
+    setPhase('setup');
+  }, []);
+
+  const loadEvents = useCallback(async (acc) => {
     setEventsState('loading');
     try {
-      const r = await fetch(`${apiBase}/api/checkin/events`, { headers: { 'x-scanner-key': scannerKey } });
+      const r = await fetch(`${apiBase}/api/checkin/events`, { headers: headersFor(acc) });
+      if (acc?.type === 'club' && r.status === 401) { clubSessionLost(); return null; }
+      if (r.status === 400 && acc?.type === 'club') {
+        const d = await r.json().catch(() => null);
+        if (d?.reason === 'club_required') { setEventsState('club_required'); return null; }
+      }
       if (r.status === 404) { setEventsState('missing'); return null; }
       if (r.status === 401 || r.status === 403) { setEventsState('unauthorized'); return null; }
       if (!r.ok) { setEventsState('error'); return null; }
@@ -73,7 +81,7 @@ export default function ScannerPage() {
       setEventsState('error');
       return null;
     }
-  }, [apiBase]);
+  }, [apiBase, clubSessionLost]);
 
   /** Fija el evento (y lo recuerda en este móvil), como al elegirlo a mano. */
   const pickEvent = useCallback((ev) => {
@@ -119,7 +127,7 @@ export default function ScannerPage() {
 
     // Con la clave decidida: evento pedido (?event=), guardado o elegir.
     const boot = (stored) => {
-      setKey(stored);
+      setAccess(stored);
 
       const savedId = lsGet(EVENT_STORAGE);
 
@@ -153,13 +161,12 @@ export default function ScannerPage() {
       });
     };
 
-    const stored = fromUrl || lsGet(KEY_STORAGE);
-    if (stored) { boot(stored); return; }
-    // Sin clave en el móvil: con la sesión del club abierta se usa la del club;
-    // si no, se pide (el evento pedido se aplica al guardarla).
-    clubScannerKey().then((k) => {
-      if (k) { setFromClub(true); boot(k); } else setPhase('setup');
-    });
+    if (fromUrl) { boot(keyAccess(fromUrl)); return; }
+    if (clubSessionState() === 'ok') { boot(CLUB); return; }
+    const stored = lsGet(KEY_STORAGE);
+    if (stored) { boot(keyAccess(stored)); return; }
+    // Sin clave ni sesión: se pide (el evento pedido se aplica al guardarla).
+    setPhase('setup');
   }, [loadEvents, applyWantedEvent, pickEvent]);
 
   const saveKey = (e) => {
@@ -168,11 +175,12 @@ export default function ScannerPage() {
     if (!k) return;
     lsSet(KEY_STORAGE, k);
     lsDel(EVENT_STORAGE); lsDel(EVENT_TITLE_STORAGE);
-    setKey(k);
+    setAccess(keyAccess(k));
     setKeyInput('');
+    setNotice('');
     setEvent(null);
     setPhase('events');
-    loadEvents(k).then(applyWantedEvent);
+    loadEvents(keyAccess(k)).then(applyWantedEvent);
   };
 
   // Borra la clave de este móvil: hay que volver a pedirla al local. Se confirma
@@ -187,7 +195,7 @@ export default function ScannerPage() {
     });
     if (!ok) return;
     lsDel(KEY_STORAGE); lsDel(EVENT_STORAGE); lsDel(EVENT_TITLE_STORAGE);
-    setKey('');
+    setAccess(null);
     setEvent(null);
     setEvents([]);
     setEventsState('idle');
@@ -203,7 +211,7 @@ export default function ScannerPage() {
 
   const changeEvent = () => {
     setPhase('events');
-    loadEvents(key);
+    loadEvents(access);
   };
 
   // ✕: con sesión de club vuelve al panel; sin ella, a elegir evento (nunca al login).
@@ -212,11 +220,13 @@ export default function ScannerPage() {
     else changeEvent();
   };
 
-  if (phase === 'scan' && key) {
+  if (phase === 'scan' && access) {
     return (
       <ScannerCheckin
         backendBase={backend}
-        scannerKey={key}
+        scannerKey={fromClub ? undefined : access.key}
+        authHeaders={fromClub ? headersFor(access) : undefined}
+        onUnauthorized={fromClub ? clubSessionLost : undefined}
         eventId={event?._id || ''}
         eventTitle={event ? event.title || 'Evento seleccionado' : ''}
         onChangeKey={fromClub ? undefined : changeKey}
@@ -238,6 +248,13 @@ export default function ScannerPage() {
         </header>
 
         {phase === 'loading' && <div className="nvs-card is-muted">Cargando…</div>}
+
+        {phase === 'setup' && notice && (
+          <div className="nvs-card is-muted" role="status">
+            {notice}
+            <a className="nvs-link" href="/login">Entrar en el panel</a>
+          </div>
+        )}
 
         {phase === 'setup' && (
           <form className="nvs-card" onSubmit={saveKey}>
@@ -285,16 +302,24 @@ export default function ScannerPage() {
               <div className="nvs-card is-muted">Este local todavía no puede elegir evento. Puedes escanear igualmente.</div>
             )}
 
+            {eventsState === 'club_required' && (
+              <div className="nvs-card is-danger" role="alert">
+                Tu cuenta gestiona varios clubs y la puerta no sabe cuál abrir. Usa la clave de la puerta de ese club.
+              </div>
+            )}
+
             {eventsState === 'unauthorized' && (
               <div className="nvs-card is-danger" role="alert">
-                Esta clave ya no vale. Pide la clave nueva al responsable del local.
+                {fromClub
+                  ? 'Tu cuenta no tiene acceso a la puerta de este club.'
+                  : 'Esta clave ya no vale. Pide la clave nueva al responsable del local.'}
               </div>
             )}
 
             {eventsState === 'error' && (
               <div className="nvs-card is-danger" role="alert">
                 No se han podido cargar los eventos. Revisa la conexión.
-                <button type="button" className="nvs-big-btn is-ghost" onClick={() => loadEvents(key)}>Reintentar</button>
+                <button type="button" className="nvs-big-btn is-ghost" onClick={() => loadEvents(access)}>Reintentar</button>
               </div>
             )}
 

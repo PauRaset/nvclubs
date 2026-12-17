@@ -28,7 +28,7 @@ export default function LegacyDoorKey({ clubId, clubName, initialKey }) {
         <div id="legacy-door-key" className="nv-collapse-body nv-stack">
           <p className="nv-notice nv-notice-warn" role="note" style={{ margin: 0 }}>
             Sigue funcionando, pero con la clave no se sabe quién valida cada entrada y, si se filtra, hay que cambiarla en todos los móviles.
-            El botón «Abrir puerta» del panel la usa en este dispositivo.
+            Para escanear tú desde el panel no hace falta: «Abrir puerta» usa tu sesión.
           </p>
           <DoorAccessCard clubId={clubId} clubName={clubName} initialKey={initialKey} embedded />
         </div>
