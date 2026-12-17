@@ -193,13 +193,20 @@ const ResultIcon = ({ kind, color }) => {
   );
 };
 
-// Escaneadas por este móvil en esta sesión del navegador (por evento).
-const countKey = (eventId) => `nv_scanner_scanned:${eventId || 'sin-evento'}`;
-const readCount = (eventId) => { try { return Number(window.sessionStorage.getItem(countKey(eventId))) || 0; } catch { return 0; } };
-const writeCount = (eventId, n) => { try { window.sessionStorage.setItem(countKey(eventId), String(n)); } catch {} };
+// Escaneadas por este móvil en esta sesión del navegador (por evento; con
+// countScope, además por persona: en la puerta, el portero que ha entrado).
+const countKey = (eventId, scope) => `nv_scanner_scanned:${scope ? `${scope}:` : ''}${eventId || 'sin-evento'}`;
+const readCount = (eventId, scope) => { try { return Number(window.sessionStorage.getItem(countKey(eventId, scope))) || 0; } catch { return 0; } };
+const writeCount = (eventId, scope, n) => { try { window.sessionStorage.setItem(countKey(eventId, scope), String(n)); } catch {} };
 
-export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, eventId: fixedEventId = '', eventTitle = '', onChangeKey, onChangeEvent, onExit }) {
+// Acceso: authHeaders (token de puerta: { Authorization: 'Bearer …' }) o, si no
+// llega, la clave del escáner (x-scanner-key), igual que siempre.
+// onUnauthorized: con un 401 se llama en vez de enseñar «CLAVE NO VÁLIDA»
+// (la puerta vuelve a su login). doorUser { name, onLogout }: «{Nombre} · Salir» arriba.
+export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authHeaders, onUnauthorized, countScope = '', eventId: fixedEventId = '', eventTitle = '', doorUser = null, onChangeKey, onChangeEvent, onExit }) {
   const endpoint = `${(backendBase||'').replace(/\/+$/,'')}/api/checkin`;
+  const accessHeaders = authHeaders || { 'x-scanner-key': scannerKey || '' };
+  const accessId = JSON.stringify(accessHeaders); // para reiniciar al cambiar de acceso
 
   const videoRef    = useRef(null);
   const readerRef   = useRef(null);  // BrowserMultiFormatReader (uno para toda la sesión)
@@ -379,7 +386,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
     try {
       r = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-scanner-key': scannerKey || '' },
+        headers: { 'Content-Type': 'application/json', ...accessHeaders },
         // eventId = evento fijado por el portero (no el del QR). Sin evento fijado no se envía.
         body: JSON.stringify({ ...parsed, eventId: fixedEventId || undefined }),
         signal: ctrl.signal,
@@ -395,11 +402,13 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
     }
     if (!activeRef.current) return;
 
+    if (r.status === 401 && onUnauthorized) { onUnauthorized(); return; }
+
     // Indicador de conexión y contador de este móvil (solo lo que contestó el servidor).
     const answered = r.status < 500;
     setLastRequestOk(answered);
     if (answered) {
-      setScanned((n) => { const next = n + 1; writeCount(fixedEventId, next); return next; });
+      setScanned((n) => { const next = n + 1; writeCount(fixedEventId, countScope, next); return next; });
     }
 
     if (r.ok && data?.ok) {
@@ -440,7 +449,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
       releaseWakeLock();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backendBase, scannerKey, fixedEventId]);
+  }, [backendBase, accessId, fixedEventId]);
 
   // Conexión: navigator.onLine + el resultado de la última petición.
   useEffect(() => {
@@ -451,7 +460,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
 
-  useEffect(() => { setScanned(readCount(fixedEventId)); }, [fixedEventId]);
+  useEffect(() => { setScanned(readCount(fixedEventId, countScope)); }, [fixedEventId, countScope]);
 
   // Código a mano: misma lectura y misma petición que con la cámara.
   const openManual = () => { manualOpenRef.current = true; setManualText(''); setManualOpen(true); };
@@ -641,6 +650,13 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, event
           </span>
           <span className="nvs-count">Escaneadas: {scanned}</span>
         </div>
+        {doorUser && (
+          <div className="nvs-who">
+            <span className="nvs-who-name">{doorUser.name}</span>
+            <span aria-hidden="true">·</span>
+            <button type="button" className="nvs-who-out" onClick={doorUser.onLogout}>Salir</button>
+          </div>
+        )}
       </header>
 
       <div className="nvs-aim" aria-hidden={status === 'result'}>
