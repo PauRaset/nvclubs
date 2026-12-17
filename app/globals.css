@@ -1180,6 +1180,12 @@ a.nv-btn.is-disabled { opacity: .45; pointer-events: none; }
 .nvs-result-title { font-size: 26px; font-weight: 900; line-height: 1.05; text-transform: uppercase; letter-spacing: 0.01em; }
 .nvs-result-detail { margin-top: 4px; font-size: 19px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .nvs-result-name { margin-top: 2px; font-size: 16px; opacity: 0.9; overflow-wrap: anywhere; }
+/* «Entrada 1 de 2»: en la pantalla verde, para que el portero cuente las del mismo pedido */
+.nvs-result-count {
+  display: inline-block; margin-top: 8px; padding: 4px 12px;
+  border: 2px solid currentColor; border-radius: 999px;
+  font-size: 20px; font-weight: 800; letter-spacing: .02em; font-variant-numeric: tabular-nums;
+}
 .nvs-result-serial { font-size: 12px; opacity: 0.75; overflow-wrap: anywhere; }
 .nvs-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .nvs-tag { display: inline-flex; align-items: center; min-height: 34px; padding: 4px 12px; border-radius: 10px; border: 2px solid currentColor; font-size: 16px; font-weight: 900; letter-spacing: 0.01em; }

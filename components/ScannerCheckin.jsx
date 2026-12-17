@@ -118,7 +118,8 @@ const fmtCheckedIn = (iso) => {
 // reason del backend -> pantalla. Los tres últimos son casos del propio escáner.
 const REASONS = {
   ok:            { tone: 'ok',    title: 'PUEDE PASAR',      detail: (d) => d.tierName || '' },
-  duplicate:     { tone: 'warn',  title: 'YA USADA',         detail: (d) => fmtCheckedIn(d.checkedInAt) },
+  // firstScannedAt: el primer escaneo válido (backend nuevo); si no llega, checkedInAt.
+  duplicate:     { tone: 'warn',  title: 'YA USADA',         detail: (d) => fmtCheckedIn(d.firstScannedAt || d.checkedInAt) },
   wrong_event:   { tone: 'error', title: 'OTRO EVENTO',      detail: (d) => `Esta entrada es de: ${d.eventTitle || 'otro evento'}` },
   wrong_club:    { tone: 'error', title: 'OTRO LOCAL',       detail: () => 'No es de este club' },
   event_ended:   { tone: 'error', title: 'EVENTO TERMINADO', detail: () => 'Esta entrada ya no es válida' },
@@ -144,6 +145,14 @@ const minorAgeOf = (data) => {
   return Number.isFinite(n) ? n : null;
 };
 
+// «Entrada 1 de 2» (varias entradas del mismo pedido), o '' si no llega o es la única.
+const ticketOf = (data) => {
+  const i = Number(data?.ticketIndex);
+  const n = Number(data?.ticketCount);
+  if (!Number.isInteger(i) || !Number.isInteger(n) || n < 2 || i < 1 || i > n) return '';
+  return `Entrada ${i} de ${n}`;
+};
+
 // Construye el resultado a mostrar. `debug` solo se rellena con motivos desconocidos.
 const buildResult = (reason, data = {}, parsed = {}, debug = '') => {
   const known = Object.prototype.hasOwnProperty.call(REASONS, reason);
@@ -163,12 +172,18 @@ const buildResult = (reason, data = {}, parsed = {}, debug = '') => {
     // Plaza de lista de promotores: solo para mostrarlo en pantalla.
     isList: data.channel === 'list',
     promoterCode: data.promoterCode || '',
+    promoterName: data.promoterName || '',
+    // Solo en la pantalla verde.
+    ticketOf: reason === 'ok' ? ticketOf(data) : '',
     minorAge,
     ageRestricted,
     eventMinAge,
     debug: known ? '' : (debug || reason || 'sin motivo'),
   };
 };
+
+// «Lista de Marta» (nombre del promotor); si no llega, el código; si tampoco, «Lista».
+const listLabel = (r) => (r.promoterName || r.promoterCode ? `Lista de ${r.promoterName || r.promoterCode}` : 'Lista');
 
 // Con un menor el portero tiene que mirar el DNI: la pantalla no se cierra sola.
 const needsDoorman = (res) => !!res && (res.minorAge !== null || res.ageRestricted);
@@ -574,6 +589,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
             <div style={{ minWidth: 0 }}>
               <div className="nvs-result-title">{result.title}</div>
               {result.detail && <div className="nvs-result-detail">{result.detail}</div>}
+              {result.ticketOf && <div className="nvs-result-count">{result.ticketOf}</div>}
               {result.buyerName && <div className="nvs-result-name">{result.buyerName}</div>}
             </div>
           </div>
@@ -589,7 +605,7 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
                 <span className="nvs-tag is-minor">MENOR · {result.minorAge} años · pide el DNI</span>
               )}
               {showList && (
-                <span className="nvs-tag">{result.promoterCode ? `Lista de ${result.promoterCode}` : 'Lista'}</span>
+                <span className="nvs-tag">{listLabel(result)}</span>
               )}
             </div>
           )}
