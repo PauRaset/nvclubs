@@ -1,5 +1,5 @@
 'use client';
-// Club y ajustes: Perfil del club · Cobros · Acceso a la puerta · Sesión.
+// Club y ajustes: Perfil del club · Cobros · Equipo de puerta · Sesión.
 // La sección abierta va en ?seccion= (perfil | cobros | puerta | sesion) para
 // poder enlazarla; /profile redirige aquí.
 import { Suspense, useEffect, useMemo, useState } from 'react';
@@ -7,7 +7,9 @@ import { useSearchParams } from 'next/navigation';
 import RequireClub from '@/components/RequireClub';
 import StripeConnectCard from '@/components/StripeConnectCard';
 import ClubProfileForm from '@/components/settings/ClubProfileForm';
-import DoorAccessCard from '@/components/settings/DoorAccessCard';
+import DoorTeamCard from '@/components/settings/DoorTeamCard';
+import DoorLinkCard from '@/components/settings/DoorLinkCard';
+import LegacyDoorKey from '@/components/settings/LegacyDoorKey';
 import { getToken, getUser, clearSession } from '@/lib/apiClient';
 import { confirmDialog } from '@/components/Toast';
 import { API_BASE } from '@/lib/apiBase';
@@ -18,7 +20,7 @@ export const dynamic = 'force-dynamic';
 const SECTIONS = [
   { value: 'perfil', label: 'Perfil' },
   { value: 'cobros', label: 'Cobros' },
-  { value: 'puerta', label: 'Puerta' },
+  { value: 'puerta', label: 'Equipo de puerta' },
   { value: 'sesion', label: 'Sesión' },
 ];
 const isSection = (v) => SECTIONS.some((s) => s.value === v);
@@ -100,7 +102,11 @@ function SettingsInner() {
         {section === 'cobros' && needsClub(() => <StripeConnectCard clubId={clubId} />)}
 
         {section === 'puerta' && needsClub(() => (
-          <DoorAccessCard clubId={clubId} clubName={clubName} initialKey={data?.scannerApiKey || ''} />
+          <div className="nv-stack">
+            <DoorTeamCard clubId={clubId} />
+            <DoorLinkCard clubId={clubId} clubName={clubName} />
+            <LegacyDoorKey clubId={clubId} clubName={clubName} initialKey={data?.scannerApiKey || ''} />
+          </div>
         ))}
 
         {section === 'sesion' && (
