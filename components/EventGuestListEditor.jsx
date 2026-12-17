@@ -384,7 +384,7 @@ export function GuestListFields({ value, onChange, event = null, disabled = fals
             <EmptyState
               title="Tu club aún no tiene promotores activos"
               description="Sin promotores nadie se puede apuntar a la lista."
-              action={<Button variant="secondary" href="/promoters/new">Crear promotores</Button>}
+              action={<Button variant="secondary" href="/promoters?nuevo=1">Crear promotores</Button>}
             />
           ) : (
             <Table columns={columns} rows={value.promoters} rowKey={(p) => p.promoterId} caption="Promotores de la lista" />

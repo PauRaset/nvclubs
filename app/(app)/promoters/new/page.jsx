@@ -1,28 +1,13 @@
 'use client';
-
+// El alta de promotores es ahora un diálogo en /promoters: los enlaces antiguos a
+// /promoters/new lo abren directamente.
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import RequireClub from '@/components/RequireClub';
-import PromoterForm from '@/components/PromoterForm';
 
 export default function NewPromoterPage() {
   const router = useRouter();
-
-  return (
-    <RequireClub>
-      <div className="nv-shell">
-        <section className="nv-hero">
-          <div className="nv-badge">Nuevo promotor</div>
-          <h1 className="nv-h1" style={{ marginTop: 14 }}>Dar de alta un promotor</h1>
-          <p className="nv-lead" style={{ marginTop: 12, maxWidth: 720 }}>
-            Al guardarlo tendrá su código y su enlace, listos para compartir. Después podrás habilitarlo en la lista de cada evento.
-          </p>
-        </section>
-
-        <PromoterForm
-          mode="create"
-          onSaved={(p) => router.push(`/promoters/${p?._id || p?.id || ''}`)}
-        />
-      </div>
-    </RequireClub>
-  );
+  useEffect(() => {
+    router.replace('/promoters?nuevo=1');
+  }, [router]);
+  return null;
 }
