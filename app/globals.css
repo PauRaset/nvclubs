@@ -1640,3 +1640,20 @@ body:has(.nv-info[open]) .nv-env-badge { display: none; }
 .nv-plink-url:hover { text-decoration: underline; }
 .nv-dialog { width: min(440px, calc(100vw - 32px)); display: grid; gap: 16px; }
 
+
+/* Fase 2D · Compartidos */
+@media (min-width: 900px) { .nv-kpi-grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .nv-kpi-grid-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.nv-ref-grid { display: grid; gap: 16px; }
+@media (min-width: 1680px) { .nv-ref-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+.nv-ref-user { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: 240px; }
+.nv-ref-avatar { flex: none; width: 28px; height: 28px; border-radius: 999px; object-fit: cover; display: inline-grid; place-items: center; background: var(--nv-cyan-soft); color: var(--nv-cyan); font-size: var(--nv-fs-xs); font-weight: 800; }
+.nv-ref-picker { min-width: min(320px, 100%); }
+.nv-ref-picker .nv-field { margin: 0; }
+
+@media (max-width: 640px) {
+  .nv-ref-user { max-width: 170px; }
+  .nv-ref-detail .nv-card-head { flex-wrap: wrap; }
+  .nv-ref-detail .nv-card-actions { width: 100%; }
+  .nv-ref-picker { min-width: 0; width: 100%; }
+}
