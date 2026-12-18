@@ -2,6 +2,10 @@
 // «Perfil del club» en Club y ajustes: avatar, nombre visible, usuario e Instagram.
 // Misma lógica que la antigua /profile: getMe → updateMe → uploadAvatar (si hay
 // foto nueva) → getMe y setSession con el usuario actualizado.
+// PATCH /api/users/me: { username, entityName, instagram }. instagram va tal cual
+// lo escribe el club (el backend lo normaliza y lo guarda como URL); vacío ("")
+// lo borra; no válido -> 400 invalid_instagram con su message. GET /api/users/me
+// devuelve instagram (la URL guardada) y el nombre visible en entName.
 import { useEffect, useMemo, useState } from 'react';
 import { getUser, setSession } from '@/lib/apiClient';
 import { getMe, updateMe, uploadAvatar } from '@/lib/userApi';
@@ -25,8 +29,9 @@ export function normalizeInstagram(input) {
   return { handle: v, url: `https://instagram.com/${v}` };
 }
 
-function mapUser(u, fallbackInstagram = '') {
-  const ig = u.instagramId || u.instagram || u.instagramUrl || fallbackInstagram || '';
+function mapUser(u) {
+  // Solo el instagram de GET /api/users/me (instagramId es un campo reservado del backend).
+  const ig = String(u.instagram || '');
   return {
     username: u.username || u.name || '',
     entityName: u.entityName || u.entName || '',
@@ -42,6 +47,7 @@ export default function ClubProfileForm({ onLoaded }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ tone: '', text: '', login: false });
+  const [igError, setIgError] = useState('');
   const [form, setForm] = useState(EMPTY);
   const [initial, setInitial] = useState(EMPTY);
   const [avatarFile, setAvatarFile] = useState(null);
@@ -77,7 +83,11 @@ export default function ClubProfileForm({ onLoaded }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const onChange = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
+  const onChange = (e) => {
+    const { name, value } = e.target;
+    setForm((f) => ({ ...f, [name]: value }));
+    if (name === 'instagram') setIgError('');
+  };
 
   function onPick(e) {
     const f = e.target.files?.[0];
@@ -91,22 +101,25 @@ export default function ClubProfileForm({ onLoaded }) {
     setAvatarFile(null);
     setAvatarPreview(initial.profilePicture || '');
     setMessage({ tone: '', text: '', login: false });
+    setIgError('');
   }
 
   async function onSave(e) {
     e.preventDefault();
     setSaving(true);
     setMessage({ tone: '', text: '', login: false });
+    setIgError('');
 
     const r1 = await updateMe({
       username: form.username,
       entityName: form.entityName,
-      instagramId: igHandle || undefined,
-      instagramUrl: igHandle ? `https://instagram.com/${igHandle}` : undefined,
+      // Tal cual (el backend lo normaliza); vacío -> "" para borrarlo.
+      instagram: form.instagram.trim(),
     });
     if (!r1.ok) {
       setSaving(false);
       if (r1.status === 401) setMessage({ tone: 'error', text: 'Sesión caducada. Por favor, inicia sesión de nuevo.', login: true });
+      else if (r1.data?.error === 'invalid_instagram') setIgError(r1.data?.message || 'El usuario o enlace de Instagram no es válido.');
       else setMessage({ tone: 'error', text: r1.data?.message || `Error al guardar (HTTP ${r1.status})`, login: false });
       return;
     }
@@ -121,8 +134,7 @@ export default function ClubProfileForm({ onLoaded }) {
     if (r2.ok) {
       const newUser = r2.data;
       setSession(localStorage.getItem('nv_token'), newUser);
-      const mapped = mapUser(newUser, form.instagram);
-      mapped.instagram = normalizeInstagram(newUser.instagramId || newUser.instagram || newUser.instagramUrl || form.instagram).handle || '';
+      const mapped = mapUser(newUser);
       setForm(mapped);
       setInitial(mapped);
       setAvatarPreview(mapped.profilePicture || avatarPreview);
@@ -176,8 +188,9 @@ export default function ClubProfileForm({ onLoaded }) {
               value={form.instagram}
               onChange={onChange}
               placeholder="@tuusuario o https://instagram.com/tuusuario"
+              error={igError || undefined}
             />
-            {igUrl && (
+            {igUrl && !igError && (
               <a href={igUrl} target="_blank" rel="noopener noreferrer" className="nv-small nv-link-accent">
                 Ver @{igHandle} en Instagram ↗
               </a>
