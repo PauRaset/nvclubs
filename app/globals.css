@@ -1175,6 +1175,8 @@ a.nv-btn.is-disabled { opacity: .45; pointer-events: none; }
 .nvs-result.is-error { background: #B91C1C; }
 .nvs-result.is-warn { background: #F59E0B; }
 .nvs-result.is-offline, .nvs-result.is-neutral { background: #475569; }
+/* Lista fuera de hora: naranja, decide la puerta */
+.nvs-result.is-late { background: #C2410C; }
 .nvs-result-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; }
 .nvs-result-icon { width: 64px; height: 64px; display: block; }
 .nvs-result-title { font-size: 26px; font-weight: 900; line-height: 1.05; text-transform: uppercase; letter-spacing: 0.01em; }
@@ -1191,6 +1193,11 @@ a.nv-btn.is-disabled { opacity: .45; pointer-events: none; }
 .nvs-tag { display: inline-flex; align-items: center; min-height: 34px; padding: 4px 12px; border-radius: 10px; border: 2px solid currentColor; font-size: 16px; font-weight: 900; letter-spacing: 0.01em; }
 .nvs-tag.is-minor { background: #FDE047; color: #1A1203; border-color: #1A1203; }
 .nvs-tag.is-danger { background: #fff; color: #B91C1C; border-color: #7F1D1D; }
+/* «Admitido fuera de hora» en la pantalla verde */
+.nvs-tag.is-late { background: #FB923C; color: #1A0A02; border-color: #1A0A02; }
+/* «Dejar pasar» / «No pasa»: botones grandes, uno al lado del otro si cabe */
+.nvs-result-actions.is-late { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.nvs-result-actions.is-late .nvs-result-btn { min-height: 72px; font-size: 21px; }
 .nvs-countdown { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.28); overflow: hidden; }
 .nvs-countdown > div { height: 100%; background: #fff; transform-origin: left; animation: nvsCountdown linear forwards; }
 @keyframes nvsCountdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }

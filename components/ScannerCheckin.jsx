@@ -93,10 +93,12 @@ const TONES = {
   // QR incompleto: gris como los problemas que no son culpa de la entrada, pero
   // se comporta como un error (no se reintenta la misma lectura).
   neutral: { bg: '#475569', fg: '#ffffff', icon: 'cross' },
+  // Lista fuera de hora: no es un error, decide la puerta (naranja, dos botones).
+  late:  { bg: '#C2410C', fg: '#ffffff', icon: 'clock' },
 };
 
 // Vibración por tono: toque corto, dos toques, uno largo.
-const VIBRATION = { ok: 80, warn: [120, 100, 120], error: 600, neutral: 600, offline: [60, 80, 60, 80, 60] };
+const VIBRATION = { ok: 80, warn: [120, 100, 120], late: [200, 100, 200], error: 600, neutral: 600, offline: [60, 80, 60, 80, 60] };
 
 const AUTO_RESUME_MS = 2000;
 // Sin respuesta del servidor en este tiempo: pantalla «Sin conexión».
@@ -115,11 +117,20 @@ const fmtCheckedIn = (iso) => {
     : `Entró el ${dayFmt.format(d).replace(/\.$/, '')} a las ${timeFmt.format(d)}`;
 };
 
+// Hora de Madrid (la del local), como en el editor de la lista.
+const madridTimeFmt = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Madrid' });
+const fmtEntryUntil = (iso) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? `Entrada con lista hasta las ${madridTimeFmt.format(d)}` : 'Ha pasado la hora de entrada con lista';
+};
+
 // reason del backend -> pantalla. Los tres últimos son casos del propio escáner.
 const REASONS = {
   ok:            { tone: 'ok',    title: 'PUEDE PASAR',      detail: (d) => d.tierName || '' },
   // firstScannedAt: el primer escaneo válido (backend nuevo); si no llega, checkedInAt.
   duplicate:     { tone: 'warn',  title: 'YA USADA',         detail: (d) => fmtCheckedIn(d.firstScannedAt || d.checkedInAt) },
+  // 409 list_late: entrada de lista pasada la hora límite. No se ha marcado: la puerta decide.
+  list_late:     { tone: 'late',  title: 'LISTA · FUERA DE HORA', detail: (d) => fmtEntryUntil(d.entryUntil) },
   wrong_event:   { tone: 'error', title: 'OTRO EVENTO',      detail: (d) => `Esta entrada es de: ${d.eventTitle || 'otro evento'}` },
   wrong_club:    { tone: 'error', title: 'OTRO LOCAL',       detail: () => 'No es de este club' },
   event_ended:   { tone: 'error', title: 'EVENTO TERMINADO', detail: () => 'Esta entrada ya no es válida' },
@@ -157,24 +168,30 @@ const ticketOf = (data) => {
 const buildResult = (reason, data = {}, parsed = {}, debug = '') => {
   const known = Object.prototype.hasOwnProperty.call(REASONS, reason);
   const def = known ? REASONS[reason] : REASONS.unknown;
-  // Menores (solo en una entrada válida). Adultos: ambos vacíos, pantalla igual que siempre.
-  const minorAge = reason === 'ok' ? minorAgeOf(data) : null;
-  const ageRestricted = reason === 'ok' && data.ageRestricted === true;
+  // Menores (en una entrada válida y en la lista fuera de hora, que la puerta
+  // aún tiene que decidir). Adultos: ambos vacíos, pantalla igual que siempre.
+  const late = reason === 'list_late';
+  const minorAge = reason === 'ok' || late ? minorAgeOf(data) : null;
+  const ageRestricted = (reason === 'ok' || late) && data.ageRestricted === true;
   const eventMinAge = Number(data.minAge) > 0 ? Number(data.minAge) : null;
   return {
     reason: known ? reason : 'unknown',
     // No llega a la edad mínima del evento: pantalla roja aunque la entrada sea válida.
-    tone: ageRestricted ? 'error' : def.tone,
-    title: ageRestricted ? 'NO PUEDE ENTRAR' : def.title,
+    // (Fuera de hora sigue naranja: el aviso de edad sale como etiqueta.)
+    tone: ageRestricted && !late ? 'error' : def.tone,
+    title: ageRestricted && !late ? 'NO PUEDE ENTRAR' : def.title,
     detail: def.detail(data),
     serial: data.serial || parsed.serial || '',
     buyerName: data.buyerName || '',
+    tierName: data.tierName || '',
     // Plaza de lista de promotores: solo para mostrarlo en pantalla.
     isList: data.channel === 'list',
     promoterCode: data.promoterCode || '',
     promoterName: data.promoterName || '',
     // Solo en la pantalla verde.
     ticketOf: reason === 'ok' ? ticketOf(data) : '',
+    // Dejada pasar fuera de hora (repetición con allowLate): marca en la pantalla verde.
+    lateAdmitted: reason === 'ok' && data.lateAdmitted === true,
     minorAge,
     ageRestricted,
     eventMinAge,
@@ -184,6 +201,8 @@ const buildResult = (reason, data = {}, parsed = {}, debug = '') => {
 
 // «Lista de Marta» (nombre del promotor); si no llega, el código; si tampoco, «Lista».
 const listLabel = (r) => (r.promoterName || r.promoterCode ? `Lista de ${r.promoterName || r.promoterCode}` : 'Lista');
+// Fuera de hora: «Laura Martín · LAURA» (lo que llegue).
+const promoterLabel = (r) => [r.promoterName, r.promoterCode].filter(Boolean).join(' · ');
 
 // Con un menor el portero tiene que mirar el DNI: la pantalla no se cierra sola.
 const needsDoorman = (res) => !!res && (res.minorAge !== null || res.ageRestricted);
@@ -392,7 +411,8 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
   };
 
   // ---- Verificación de una entrada (con timeout) ----
-  const verify = async (parsed, text) => {
+  // allowLate: «Dejar pasar» tras un list_late (mismo POST con allowLate: true).
+  const verify = async (parsed, text, { allowLate = false } = {}) => {
     setStatusSafe('posting'); setMessage('Verificando…');
 
     const ctrl = new AbortController();
@@ -403,14 +423,14 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...accessHeaders },
         // eventId = evento fijado por el portero (no el del QR). Sin evento fijado no se envía.
-        body: JSON.stringify({ ...parsed, eventId: fixedEventId || undefined }),
+        body: JSON.stringify({ ...parsed, eventId: fixedEventId || undefined, ...(allowLate ? { allowLate: true } : {}) }),
         signal: ctrl.signal,
       });
       data = await r.json().catch(() => ({}));
     } catch {
       // Red caída o sin respuesta en 8 s: se ofrece reintentar ESTA entrada.
       if (activeRef.current) setLastRequestOk(false);
-      if (activeRef.current) showResult({ ...buildResult('network', {}, parsed), retry: { parsed, text } });
+      if (activeRef.current) showResult({ ...buildResult('network', {}, parsed), retry: { parsed, text, allowLate } });
       return;
     } finally {
       clearTimeout(timer);
@@ -422,7 +442,8 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
     // Indicador de conexión y contador de este móvil (solo lo que contestó el servidor).
     const answered = r.status < 500;
     setLastRequestOk(answered);
-    if (answered) {
+    // «Dejar pasar» repite la misma entrada: no cuenta dos veces.
+    if (answered && !allowLate) {
       setScanned((n) => { const next = n + 1; writeCount(fixedEventId, countScope, next); return next; });
     }
 
@@ -437,7 +458,8 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
     if (!reason && r.status === 429) reason = 'rate_limited';
     if (!reason && r.status >= 500) reason = 'server_error';
     const res = buildResult(reason, data, parsed, reason || `HTTP ${r.status}`);
-    showResult(res.tone === 'offline' ? { ...res, retry: { parsed, text } } : res);
+    if (res.reason === 'list_late') { showResult({ ...res, late: { parsed, text } }); return; }
+    showResult(res.tone === 'offline' ? { ...res, retry: { parsed, text, allowLate } } : res);
   };
 
   // Cada lectura de zxing pasa por aquí (siempre con el estado actual).
@@ -532,9 +554,17 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
   // «Sin conexión»: reintenta la misma entrada.
   const retryEntry = () => {
     if (statusRef.current !== 'result' || !result?.retry) return;
-    const { parsed, text } = result.retry;
+    const { parsed, text, allowLate } = result.retry;
     setResult(null);
-    verify(parsed, text);
+    verify(parsed, text, { allowLate });
+  };
+
+  // Lista fuera de hora · «Dejar pasar»: el mismo POST con allowLate: true.
+  const admitLate = () => {
+    if (statusRef.current !== 'result' || !result?.late) return;
+    const { parsed, text } = result.late;
+    setResult(null);
+    verify(parsed, text, { allowLate: true });
   };
 
   const retryCamera = () => {
@@ -571,6 +601,8 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
     const canRetry = !!result.retry;
     // Plaza de lista (válida o ya usada).
     const showList = result.isList && (isOk || result.reason === 'duplicate');
+    // Lista fuera de hora: decide la puerta con «Dejar pasar» / «No pasa».
+    const isLate = !!result.late;
     const tone = TONES[result.tone];
     return (
       <div
@@ -591,11 +623,14 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
               {result.detail && <div className="nvs-result-detail">{result.detail}</div>}
               {result.ticketOf && <div className="nvs-result-count">{result.ticketOf}</div>}
               {result.buyerName && <div className="nvs-result-name">{result.buyerName}</div>}
+              {isLate && result.tierName && <div className="nvs-result-name">{result.tierName}</div>}
             </div>
           </div>
 
-          {(result.ageRestricted || result.minorAge !== null || showList) && (
+          {(result.ageRestricted || result.minorAge !== null || showList || result.lateAdmitted || (isLate && promoterLabel(result))) && (
             <div className="nvs-tags">
+              {result.lateAdmitted && <span className="nvs-tag is-late">Admitido fuera de hora</span>}
+              {isLate && promoterLabel(result) && <span className="nvs-tag">{promoterLabel(result)}</span>}
               {result.ageRestricted && (
                 <span role="alert" className="nvs-tag is-danger">
                   NO CUMPLE LA EDAD MÍNIMA{result.eventMinAge ? ` (+${result.eventMinAge})` : ''}
@@ -625,7 +660,16 @@ export default function ScannerCheckin({ backendBase=API_BASE, scannerKey, authH
             </button>
           )}
 
-          {canRetry ? (
+          {isLate ? (
+            <div className="nvs-result-actions is-late">
+              <button type="button" className="nvs-result-btn is-solid" onClick={(e) => { e.stopPropagation(); admitLate(); }}>
+                Dejar pasar
+              </button>
+              <button type="button" className="nvs-result-btn is-ghost" onClick={(e) => { e.stopPropagation(); resumeScan(); }}>
+                No pasa
+              </button>
+            </div>
+          ) : canRetry ? (
             <div className="nvs-result-actions">
               <button type="button" className="nvs-result-btn is-solid" onClick={(e) => { e.stopPropagation(); retryEntry(); }}>
                 Reintentar esta entrada
