@@ -1086,6 +1086,10 @@ body[data-nv-bottom-nav]:has(.nv-savebar) { --nv-env-badge-bottom: calc(var(--nv
 .nv-list-fields.is-off { opacity: .6; }
 /* Lista · «Entrada con lista hasta»: campo de hora, no ocupa todo el ancho */
 .nv-entry-until { display: grid; max-width: 420px; }
+/* Compartidos: «Lista: N entradas», aparte de las ventas */
+.nv-ref-list { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--nv-border); background: rgba(255,255,255,0.03); }
+.nv-ref-list-value { font-weight: 800; }
+.nv-ref-list-note { color: var(--nv-muted, #9AA3B2); font-size: var(--nv-fs-sm); }
 .nv-link-btn { background: none; border: 0; padding: 0; margin-top: 6px; justify-self: start; color: var(--nv-cyan); font: inherit; font-size: var(--nv-fs-sm); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .nv-link-btn:disabled { opacity: .5; cursor: not-allowed; }
 .nv-input.nv-input-sm { min-height: 40px; padding: 8px 12px; min-width: 170px; }

@@ -152,6 +152,21 @@ function UserCell({ row }) {
 
 const CHANNELS = { whatsapp: 'WhatsApp', instagram: 'Instagram', app: 'App NightVibe', copy: 'Enlace copiado', link: 'Enlace' };
 const channelName = (c) => CHANNELS[String(c || '').toLowerCase()] || (c ? String(c).charAt(0).toUpperCase() + String(c).slice(1) : 'App NightVibe');
+// Plazas de lista de promotores (campo `list` del backend): van aparte, no son
+// ventas ni compartidos. Sin el campo (backend antiguo), no se enseña nada.
+function ListLine({ list, scope }) {
+  if (!list || typeof list !== 'object') return null;
+  const n = Number(list.tickets) || 0;
+  return (
+    <p className="nv-ref-list">
+      <span className="nv-ref-list-value">Lista: {formatInt(n)} {n === 1 ? 'entrada' : 'entradas'}</span>
+      <span className="nv-ref-list-note">
+        {scope === 'event' ? 'De este evento. ' : ''}Plazas apuntadas con el código de un promotor: van aparte y no cuentan en las ventas de arriba.
+      </span>
+    </p>
+  );
+}
+
 const eventTitle = (e, i) => e?.eventTitle || e?.title || `Evento ${i + 1}`;
 
 export default function ReferralsPage() {
@@ -303,6 +318,7 @@ export default function ReferralsPage() {
             <Kpi label="Entradas" value={formatInt(totals.tickets)} detail="Entradas de esos pedidos" />
             <Kpi label="Ingresos" value={formatEUR(totals.revenueEUR)} detail="Ventas atribuidas" />
           </div>
+          <ListLine list={summary?.list} />
 
           <div className="nv-ref-grid">
             <Card title="Top usuarios que comparten" subtitle="Los que más visitas y ventas traen al club." padding="none">
@@ -332,7 +348,10 @@ export default function ReferralsPage() {
               ) : eventError ? (
                 <ErrorState title="No se ha podido cargar el detalle" message={eventError} onRetry={() => { const id = selectedEventId; setSelectedEventId(''); setTimeout(() => setSelectedEventId(id), 0); }} />
               ) : (
-                <Table columns={detailColumns} rows={eventRows} rowKey={keyOf('d')} empty="Todavía no hay compartidos de este evento." caption="Detalle por evento" />
+                <>
+                  {eventDetail?.list && <div style={{ padding: '0 16px 12px' }}><ListLine list={eventDetail.list} scope="event" /></div>}
+                  <Table columns={detailColumns} rows={eventRows} rowKey={keyOf('d')} empty="Todavía no hay compartidos de este evento." caption="Detalle por evento" />
+                </>
               )}
             </Card>
           )}
