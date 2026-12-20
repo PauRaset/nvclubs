@@ -24,7 +24,7 @@ function activeTab(pathname, id) {
 }
 
 function Header({ current }) {
-  const { id, event, status } = useEventDetail();
+  const { id, event, status, canEdit } = useEventDetail();
   const title = event?.title || (status === 'loading' ? '' : 'Evento sin título');
   const sale = event ? saleStatus(event) : null;
   const src = event ? eventImage(event) : '';
@@ -73,7 +73,8 @@ function Header({ current }) {
         {/* «Compartir» no aparece: ninguna respuesta del backend trae un enlace público del evento. */}
         <div className="nv-page-actions">
           <Button variant="secondary" href={`/scanner?event=${encodeURIComponent(id)}`}>Abrir puerta</Button>
-          {current !== 'datos' && <Button href={`/events/${id}/datos`}>Editar evento</Button>}
+          {/* Sin permiso (canEdit false) no hay «Editar»; mientras se sabe, tampoco. */}
+          {current !== 'datos' && canEdit === true && <Button href={`/events/${id}/datos`}>Editar evento</Button>}
         </div>
       </header>
     </>

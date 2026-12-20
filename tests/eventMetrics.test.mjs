@@ -190,3 +190,11 @@ test('attendeesCount: el contador manda; el array solo de respaldo', () => {
   assert.equal(attendeesCount({}), 0);
   assert.equal(attendeesCount(null), 0);
 });
+
+test('canEditEvent: solo false lo bloquea (sin dato, como antes)', async () => {
+  const { canEditEvent } = await import('@/lib/eventMetrics');
+  assert.equal(canEditEvent({ canEdit: false }), false);
+  assert.equal(canEditEvent({ canEdit: true }), true);
+  assert.equal(canEditEvent({}), true);
+  assert.equal(canEditEvent(null), true);
+});

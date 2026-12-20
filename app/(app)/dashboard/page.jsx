@@ -25,6 +25,7 @@ import {
   eventId,
   eventImage,
   featuredEvent,
+  canEditEvent,
   featuredLabel,
   formatEventDate,
   hasLocation,
@@ -188,7 +189,8 @@ function buildTodos({ stripeStatus, featured, pendingPhotos, levels }) {
   if (stripeStatus && stripeAccountState(stripeStatus) === 'incomplete') {
     todos.push({ key: 'stripe', text: 'Completa tu alta en Stripe para cobrar', href: '/settings?seccion=cobros', cta: 'Ir a Club y ajustes' });
   }
-  if (featured) {
+  // Portada y ubicación solo se pueden arreglar si esta cuenta puede editar el evento.
+  if (featured && canEditEvent(featured)) {
     const id = eventId(featured);
     const title = featured.title || 'tu próximo evento';
     if (!eventImage(featured)) {

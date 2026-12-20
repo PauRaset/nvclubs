@@ -50,9 +50,10 @@ function ListBlock({ id, event }) {
 }
 
 export default function EventTicketsTab() {
-  const { id, event, status } = useEventDetail();
+  const { id, event, status, canEdit } = useEventDetail();
   const datosHref = `/events/${id}/datos`;
-  const editLink = <Button variant="secondary" href={datosHref}>Editar en Datos</Button>;
+  // Sin permiso para editar el evento (canEdit false): sin enlaces a Datos.
+  const editLink = canEdit === false ? null : <Button variant="secondary" href={datosHref}>Editar en Datos</Button>;
 
   if (!event && status === 'loading') {
     return <Card title="Entradas y tandas"><Skeleton lines={4} /></Card>;
@@ -70,7 +71,7 @@ export default function EventTicketsTab() {
           <EmptyState
             title={access === 'free_limited' ? `Gratis con aforo${cap ? ` · ${cap} plazas` : ''}` : 'Entrada libre'}
             description="Este evento es gratis: no se venden entradas. Para venderlas, cambia el tipo de acceso a «De pago» en Datos."
-            action={<Button href={datosHref}>Ir a Datos</Button>}
+            action={canEdit === false ? undefined : <Button href={datosHref}>Ir a Datos</Button>}
           />
         </Card>
         <ListBlock id={id} event={event} />

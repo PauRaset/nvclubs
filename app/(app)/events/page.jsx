@@ -10,6 +10,7 @@ import { getMyClub, getOrders } from '@/lib/clubsApi';
 import { toast, confirmDialog } from '@/components/Toast';
 import { formatEUR } from '@/lib/price';
 import {
+  canEditEvent,
   eventId,
   eventImage,
   eventPhase,
@@ -102,8 +103,11 @@ function EventRow({ ev, orders, ordersOk, deleting, onDelete }) {
           label={`Más acciones de «${ev.title || 'evento'}»`}
           items={[
             { label: 'Ver ficha', onSelect: () => { window.location.assign(`/events/${id}`); } },
-            { label: 'Editar datos', onSelect: () => { window.location.assign(`/events/${id}/datos`); } },
-            { label: deleting ? 'Eliminando…' : 'Eliminar', danger: true, disabled: deleting, onSelect: () => onDelete(ev) },
+            // canEdit false (lo creó otra cuenta): solo se puede ver.
+            ...(canEditEvent(ev) ? [
+              { label: 'Editar datos', onSelect: () => { window.location.assign(`/events/${id}/datos`); } },
+              { label: deleting ? 'Eliminando…' : 'Eliminar', danger: true, disabled: deleting, onSelect: () => onDelete(ev) },
+            ] : []),
           ]}
         />
       </div>
@@ -154,6 +158,7 @@ export default function EventsListPage() {
   useEffect(() => { load(); }, [load]);
 
   async function onDelete(ev) {
+    if (!canEditEvent(ev)) return;
     const id = eventId(ev);
     const ok = await confirmDialog({
       title: '¿Eliminar este evento?',
