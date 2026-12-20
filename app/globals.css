@@ -1084,6 +1084,8 @@ body[data-nv-bottom-nav]:has(.nv-savebar) { --nv-env-badge-bottom: calc(var(--nv
 /* Lista */
 .nv-list-fields { transition: opacity .14s ease; }
 .nv-list-fields.is-off { opacity: .6; }
+/* Lista · «Entrada con lista hasta»: campo de hora, no ocupa todo el ancho */
+.nv-entry-until { display: grid; max-width: 420px; }
 .nv-link-btn { background: none; border: 0; padding: 0; margin-top: 6px; justify-self: start; color: var(--nv-cyan); font: inherit; font-size: var(--nv-fs-sm); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .nv-link-btn:disabled { opacity: .5; cursor: not-allowed; }
 .nv-input.nv-input-sm { min-height: 40px; padding: 8px 12px; min-width: 170px; }

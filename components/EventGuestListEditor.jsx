@@ -10,13 +10,14 @@
 //   toca el PUT del evento.
 import { useCallback, useEffect, useState } from 'react';
 import Switch from '@/components/Switch';
-import { Button, EmptyState, ErrorState, RadioCards, SaveBar, Skeleton, Table } from '@/components/ui';
+import { Button, EmptyState, ErrorState, Input, RadioCards, SaveBar, Skeleton, Table } from '@/components/ui';
 import { toast } from '@/components/Toast';
 import useUnsavedChangesGuard from '@/lib/useUnsavedChangesGuard';
 import { getGuestListConfig, saveGuestListConfig } from '@/lib/promotersApi';
 import { sanitizeCapacityInput } from '@/lib/eventAccess';
 import { toLocalInputValue, localToISO, formatLocalPreview } from '@/lib/datetimeLocal';
 import { formatEUR, parsePriceInput } from '@/lib/price';
+import { entryUntilISO, entryUntilPreview, entryUntilToTime, parseTime } from '@/lib/entryUntil';
 
 // Mismo criterio que el backend (guestListRoutes.js): sin endAt, el evento
 // termina 12 h después de empezar.
@@ -62,6 +63,8 @@ export function configToValue(config) {
     savedMode: mode, // solo lectura: el modo guardado (para modeLocked)
     modeLocked: config?.modeLocked === true, // solo lectura
     closesAt: toLocalInputValue(gl.closesAt),
+    // «Entrada con lista hasta»: solo la hora (HH:MM de Madrid); '' = sin límite.
+    entryUntil: entryUntilToTime(gl.entryUntil),
     capacity: String(Number(gl.capacity) || 0),
     perPromoterCapacity: String(Number(gl.perPromoterCapacity) || 0),
     consumesEventCapacity: gl.consumesEventCapacity !== false,
@@ -76,6 +79,17 @@ export function configToValue(config) {
       signedUp: Number(p.signedUp) || 0, // solo lectura
     })),
   };
+}
+
+export const ENTRY_UNTIL_HELP = 'Después de esta hora, el escáner avisará y la puerta decide.';
+
+/** Error del campo «Entrada con lista hasta» o null. */
+export function validateEntryUntil(value, event) {
+  const time = String(value?.entryUntil || '').trim();
+  if (!time) return null;
+  if (!parseTime(time)) return 'Escribe una hora válida, por ejemplo 02:30.';
+  if (!entryUntilISO(time, event)) return 'El evento no tiene fecha de inicio: no se puede calcular el día de esta hora.';
+  return null;
 }
 
 /** Devuelve un mensaje de error o null. */
@@ -114,6 +128,9 @@ export function validateGuestList(value, { event = null } = {}) {
     }
   }
 
+  const entryProblem = validateEntryUntil(value, event);
+  if (entryProblem) return entryProblem;
+
   for (const p of value.promoters || []) {
     if (String(p.capacity ?? '').trim() !== '' && !isInt(p.capacity)) {
       return `El cupo de ${p.name || p.code} debe ser un número entero o quedar vacío.`;
@@ -126,8 +143,10 @@ export function validateGuestList(value, { event = null } = {}) {
  * Body del PUT. En promoters solo van las EXCEPCIONES (deshabilitado o con
  * cupo propio): los activos que no aparecen quedan habilitados con el cupo
  * por defecto, que es lo que hace el backend.
+ * entryUntil: la hora se convierte en fecha con el inicio del evento (una hora
+ * anterior a la de inicio es del día siguiente); campo vacío -> null (se quita).
  */
-export function serializeGuestList(value) {
+export function serializeGuestList(value, { event = null } = {}) {
   const reduced = value.mode === 'reduced';
   return {
     enabled: !!value.enabled,
@@ -135,6 +154,7 @@ export function serializeGuestList(value) {
     // Gratis: siempre 0. Precio reducido: el precio que recibe el club.
     priceEUR: reduced ? parsePriceInput(value.priceEUR) ?? 0 : 0,
     closesAt: value.closesAt ? localToISO(value.closesAt) : null,
+    entryUntil: String(value.entryUntil || '').trim() ? entryUntilISO(value.entryUntil, event) : null,
     capacity: intOrZero(value.capacity),
     perPromoterCapacity: intOrZero(value.perPromoterCapacity),
     // Las plazas de pago siempre cuentan para el aforo.
@@ -150,7 +170,8 @@ export function serializeGuestList(value) {
 }
 
 /** Lo que cuenta para "cambios sin guardar" (sin los campos de solo lectura). */
-const comparable = (v) => (v ? JSON.stringify(serializeGuestList(v)) : '');
+// (entryUntil se compara como la hora escrita: sin evento no se puede pasar a fecha.)
+const comparable = (v) => (v ? JSON.stringify({ ...serializeGuestList(v), entryUntil: String(v.entryUntil || '').trim() }) : '');
 
 /* --------------------------- Componente controlado --------------------------- */
 
@@ -175,7 +196,7 @@ export function guestListSummary(value) {
   return [type, closes, cap, signed].join(' · ');
 }
 
-export function GuestListFields({ value, onChange, event = null, disabled = false, showEnable = true }) {
+export function GuestListFields({ value, onChange, event = null, disabled = false, showEnable = true, entryUntilError = '' }) {
   const patch = (changes) => onChange?.({ ...value, ...changes });
   const patchPromoter = (idx, changes) =>
     onChange?.({ ...value, promoters: value.promoters.map((p, i) => (i === idx ? { ...p, ...changes } : p)) });
@@ -187,6 +208,9 @@ export function GuestListFields({ value, onChange, event = null, disabled = fals
   const modeLocked = !!value.modeLocked;
   // Pasar a precio reducido deja el aforo activado (el backend lo exige).
   const setMode = (mode) => patch(mode === 'reduced' ? { mode, consumesEventCapacity: true } : { mode });
+  // «Entrada con lista hasta»: qué día y hora cuenta, para que no haya dudas con la madrugada.
+  const entryIso = value.entryUntil ? entryUntilISO(value.entryUntil, event) : null;
+  const entryError = entryUntilError || (value.entryUntil && !parseTime(value.entryUntil) ? 'Escribe una hora válida, por ejemplo 02:30.' : '');
 
   const columns = [
     {
@@ -356,6 +380,24 @@ export function GuestListFields({ value, onChange, event = null, disabled = fals
           </div>
         </div>
 
+        <div className="nv-entry-until">
+          <Input
+            id="gl-entry-until"
+            type="time"
+            label="Entrada con lista hasta"
+            value={value.entryUntil || ''}
+            onChange={(e) => patch({ entryUntil: e.target.value })}
+            disabled={disabled}
+            error={entryError || undefined}
+            hint={`${ENTRY_UNTIL_HELP}${entryIso ? ` Cuenta hasta el ${entryUntilPreview(entryIso)} (hora de Madrid).` : ' Opcional: vacío, sin hora límite.'}`}
+          />
+          {value.entryUntil && (
+            <button type="button" onClick={() => patch({ entryUntil: '' })} disabled={disabled} className="nv-link-btn">
+              Quitar hora de entrada
+            </button>
+          )}
+        </div>
+
         <div style={{ display: 'grid', gap: 8 }}>
           <Switch
             checked={reduced ? true : value.consumesEventCapacity}
@@ -404,6 +446,7 @@ export default function EventGuestListEditor({ eventId, event = null }) {
   const [baseline, setBaseline] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [entryUntilError, setEntryUntilError] = useState(''); // 400 invalid_entry_until o validación
 
   const dirty = state === 'ok' && comparable(value) !== comparable(baseline);
   useUnsavedChangesGuard(dirty && !saving);
@@ -434,6 +477,13 @@ export default function EventGuestListEditor({ eventId, event = null }) {
 
   async function onSave() {
     setSaveError('');
+    setEntryUntilError('');
+    const entryProblem = validateEntryUntil(value, event);
+    if (entryProblem) {
+      setEntryUntilError(entryProblem);
+      toast.error(entryProblem);
+      return;
+    }
     const problem = validateGuestList(value, { event });
     if (problem) {
       setSaveError(problem);
@@ -442,7 +492,7 @@ export default function EventGuestListEditor({ eventId, event = null }) {
     }
     setSaving(true);
     try {
-      const v = configToValue(await saveGuestListConfig(eventId, serializeGuestList(value)));
+      const v = configToValue(await saveGuestListConfig(eventId, serializeGuestList(value, { event })));
       setValue(v);
       setBaseline(v);
       toast.success(v.enabled ? 'Lista guardada. Ya está activa para este evento.' : 'Lista guardada (desactivada).');
@@ -451,6 +501,12 @@ export default function EventGuestListEditor({ eventId, event = null }) {
       const msg = err?.status === 403
         ? 'Solo el club que creó este evento puede configurar su lista.'
         : err?.message || 'No se ha podido guardar la lista.';
+      // Hora de entrada no válida: error del campo, no de la tarjeta.
+      if (err?.code === 'invalid_entry_until') {
+        setEntryUntilError(msg);
+        toast.error(msg);
+        return;
+      }
       // Alguien se ha apuntado mientras se editaba: bloquea el selector ya.
       if (err?.code === 'list_mode_locked') {
         setValue((v) => (v ? { ...v, modeLocked: true } : v));
@@ -466,6 +522,7 @@ export default function EventGuestListEditor({ eventId, event = null }) {
   function onDiscard() {
     setValue(baseline);
     setSaveError('');
+    setEntryUntilError('');
   }
 
   return (
@@ -503,7 +560,14 @@ export default function EventGuestListEditor({ eventId, event = null }) {
       {state === 'ok' && value && (
         <>
           {saveError && <div role="alert" className="nv-notice nv-notice-error">{saveError}</div>}
-          <GuestListFields value={value} onChange={setValue} event={event} disabled={saving} showEnable={false} />
+          <GuestListFields
+            value={value}
+            onChange={(v) => { if (v.entryUntil !== value.entryUntil) setEntryUntilError(''); setValue(v); }}
+            event={event}
+            disabled={saving}
+            showEnable={false}
+            entryUntilError={entryUntilError}
+          />
           <SaveBar visible={dirty} saving={saving} onSave={onSave} onDiscard={onDiscard} error={saveError} />
         </>
       )}
