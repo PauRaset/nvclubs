@@ -42,6 +42,8 @@ const COLUMNS = [
   { key: 'code', label: 'Código', render: (r) => <span className="nv-mono">{r.code}</span> },
   { key: 'signedUp', label: 'Apuntados', align: 'num', render: (r) => intFmt(r.signedUp) },
   { key: 'scanned', label: 'Entrados', align: 'num', render: (r) => intFmt(r.scanned) },
+  // Dejados pasar después de la hora de entrada con lista (check-in con allowLate).
+  { key: 'lateAdmitted', label: 'Fuera de hora', align: 'num', render: (r) => intFmt(r.lateAdmitted) },
   { key: 'pct', label: '%', align: 'num', render: (r) => pctFmt(r.pct) },
   { key: 'payoutType', label: 'Modalidad', render: (r) => describePayoutShort(r.payoutType, r.payoutAmount) },
   {
@@ -167,6 +169,7 @@ export default function PromoterStatsPanel({ eventId }) {
             <Kpi label="Apuntados en lista" value={intFmt(list.signedUp)} />
             <Kpi label="Han entrado" value={intFmt(list.scanned)} />
             <Kpi label="% asistencia" value={pctFmt(list.pct)} />
+            <Kpi label="Fuera de hora" value={intFmt(list.lateAdmitted)} help="Entraron después de la hora de entrada con lista" />
             <Kpi label="Total a pagar a promotores" value={formatEUR(Number(list.payoutEUR) || 0)} />
             <Kpi
               label="Entradas generales"
@@ -185,6 +188,7 @@ export default function PromoterStatsPanel({ eventId }) {
               name: 'Total lista',
               signedUp: intFmt(list.signedUp),
               scanned: intFmt(list.scanned),
+              lateAdmitted: intFmt(list.lateAdmitted),
               pct: pctFmt(list.pct),
               payoutEUR: formatEUR(Number(list.payoutEUR) || 0),
             }}
