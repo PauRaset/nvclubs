@@ -27,8 +27,12 @@ import {
 } from '@/lib/promotionLevels';
 import useUnsavedChangesGuard from '@/lib/useUnsavedChangesGuard';
 import {
+  MINOR_REWARD_HELP,
+  MINOR_REWARD_REQUIRED_TEXT,
   minorFormFromLevel,
+  minorRewardRequiredLevels,
   minorRewardStatus,
+  missingRequiredMinorReward,
   minorRewardPayload,
   minorRewardTemplate,
   validateMinorRewardForm,
@@ -122,9 +126,35 @@ export default function PromotionsPage() {
     }
   }
 
+  // Nivel que no se puede activar sin premio para menores: se abre su propuesta
+  // (vacía) marcada en rojo para rellenarla ahí mismo.
+  function requireMinorReward(levelNumbers, { activating = false } = {}) {
+    const text = `${MINOR_REWARD_REQUIRED_TEXT}${activating ? ' Guárdalo y vuelve a activarlo.' : ''}`;
+    setMinorDrafts((prev) => {
+      const next = { ...prev };
+      for (const n of levelNumbers) if (!next[n]) next[n] = { title: '', description: '', minorsAllowed: false };
+      return next;
+    });
+    setMinorDraftErrors((prev) => {
+      const next = { ...prev };
+      for (const n of levelNumbers) next[n] = text;
+      return next;
+    });
+    setActionError(
+      levelNumbers.length === 1
+        ? `Nivel ${levelNumbers[0]}: falta el premio para menores (marcado en rojo).`
+        : `Niveles ${levelNumbers.join(', ')}: falta el premio para menores (marcados en rojo).`
+    );
+  }
+
   async function handleToggleStatus(level) {
     if (!clubId) return;
     const nextStatus = level.status === 'active' ? 'paused' : 'active';
+    // Activar exige premio para menores (el backend respondería 400): se avisa antes.
+    if (nextStatus === 'active' && missingRequiredMinorReward(minorFormFromLevel(level), 'active')) {
+      requireMinorReward([Number(level.levelNumber)], { activating: true });
+      return;
+    }
     const sent = levelWithStatus(level, nextStatus, rewardTypes);
     setBusyLevel(String(level.levelNumber));
     setActionError('');
@@ -140,6 +170,11 @@ export default function PromotionsPage() {
       if (e?.status === 409) {
         setActionError('Alguien de tu equipo ha cambiado este nivel hace un momento. Hemos recargado la lista: vuelve a intentarlo.');
         load();
+        return;
+      }
+      const missing = minorRewardRequiredLevels(e);
+      if (missing.length) {
+        requireMinorReward(missing, { activating: nextStatus === 'active' });
         return;
       }
       setActionError(`No se ha podido cambiar el estado del nivel ${level.levelNumber}. ${describePromotionsError(e)}`);
@@ -191,7 +226,10 @@ export default function PromotionsPage() {
     const entries = Object.entries(minorDrafts);
     const clientErrors = {};
     for (const [levelNumber, form] of entries) {
-      const problem = validateMinorRewardForm(form);
+      // Una propuesta vacía no añadiría nada: premio o casilla, en todos los niveles.
+      const problem =
+        validateMinorRewardForm(form) ||
+        (missingRequiredMinorReward(form, 'active') ? MINOR_REWARD_REQUIRED_TEXT : '');
       if (problem) clientErrors[levelNumber] = problem;
     }
     setMinorDraftErrors(clientErrors);
@@ -214,7 +252,10 @@ export default function PromotionsPage() {
         if (!data?.ok || !data?.level) throw new Error('El servidor no ha confirmado el guardado.');
         savedLevels.push(data.level);
       } catch (e) {
-        failed[levelNumber] = describePromotionsError(e);
+        // 400 minor_reward_required: el mensaje del backend, en ese nivel.
+        failed[levelNumber] = minorRewardRequiredLevels(e).length
+          ? e?.data?.message || MINOR_REWARD_REQUIRED_TEXT
+          : describePromotionsError(e);
       }
     }
 
@@ -261,8 +302,9 @@ export default function PromotionsPage() {
           <div className="nv-notice nv-notice-warn nv-notice-row" role="note">
             <span>
               {levelsWithoutMinorReward.length === 1
-                ? '1 nivel no tiene premio para menores de 18: los menores lo completan sin premio.'
-                : `${levelsWithoutMinorReward.length} niveles no tienen premio para menores de 18: los menores los completan sin premio.`}
+                ? '1 nivel no tiene premio para menores de 18.'
+                : `${levelsWithoutMinorReward.length} niveles no tienen premio para menores de 18.`}{' '}
+              {MINOR_REWARD_HELP}.
             </span>
             <Button variant="secondary" size="sm" onClick={fillMinorTemplate} disabled={savingMinor}>
               Rellenar con plantilla para menores
@@ -306,8 +348,11 @@ export default function PromotionsPage() {
                 const missions = Array.isArray(level.missions) ? level.missions.length : 0;
                 const noMinor = minorRewardStatus(minorFormFromLevel(level)) === 'none';
                 const busy = busyLevel === String(n);
+                // En rojo: activo sin premio para menores, o con error al guardarlo.
+                const missingMinor = active && noMinor && !minorDrafts[n];
+                const isError = Boolean(minorDraftErrors[n]) || missingMinor;
                 return (
-                  <li key={level.id || `${n}`} className="nv-level" aria-busy={busy || undefined}>
+                  <li key={level.id || `${n}`} className={`nv-level${isError ? ' is-error' : ''}`} aria-busy={busy || undefined}>
                     <span className="nv-level-num" aria-hidden="true">{n}</span>
                     <div className="nv-level-main">
                       <div className="nv-level-title">
@@ -320,7 +365,11 @@ export default function PromotionsPage() {
                         <span>Premio: <strong>{rewardText(level)}</strong></span>
                         <span aria-hidden="true">·</span>
                         <span>{plural(missions, 'misión', 'misiones')}</span>
-                        {noMinor && !minorDrafts[n] && <span className="nv-chip-warn">Sin premio para menores</span>}
+                        {noMinor && !minorDrafts[n] && (
+                          <span className={active ? 'nv-chip-error' : 'nv-chip-warn'}>
+                            {active ? 'Falta el premio para menores' : 'Sin premio para menores'}
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="nv-level-menu">

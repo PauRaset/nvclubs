@@ -9,7 +9,7 @@ import { Badge, Button, Input, Textarea } from '@/components/ui';
 import {
   MINOR_REWARD_TITLE_MAX,
   MINOR_REWARD_DESCRIPTION_MAX,
-  MINORS_NO_REWARD_TEXT,
+  MINOR_REWARD_HELP,
   minorRewardStatus,
 } from '@/lib/minorRewards';
 
@@ -27,6 +27,8 @@ export default function MinorRewardFields({ idPrefix = 'minor', value, onChange,
           <Badge tone="info">Propuesta sin guardar</Badge>
         </div>
       )}
+
+      <p className="nv-hint" style={{ margin: 0 }}>{MINOR_REWARD_HELP}.</p>
 
       {error && <p role="alert" className="nv-field-error" style={{ margin: 0 }}>{error}</p>}
 
@@ -65,8 +67,10 @@ export default function MinorRewardFields({ idPrefix = 'minor', value, onChange,
         <span>El premio normal ya es apto para menores (por ejemplo, una entrada gratis)</span>
       </label>
 
-      {status === 'none' && (
-        <p role="note" className="nv-notice nv-notice-warn" style={{ margin: 0 }}>{MINORS_NO_REWARD_TEXT}</p>
+      {status === 'none' && !error && (
+        <p role="note" className="nv-notice nv-notice-warn" style={{ margin: 0 }}>
+          Falta el premio para menores: rellénalo o marca la casilla. Sin él, el nivel no se puede guardar activo.
+        </p>
       )}
       {status === 'minor' && form.minorsAllowed === true && (
         <p className="nv-hint" style={{ margin: 0 }}>Con las dos opciones, los menores recibirán el premio para menores.</p>

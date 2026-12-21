@@ -38,7 +38,14 @@ import {
   serializeLevelForSave,
 } from '@/lib/promotionLevels';
 import useUnsavedChangesGuard from '@/lib/useUnsavedChangesGuard';
-import { isMinorRewardError, minorRewardStatus, minorRewardTemplate, validateMinorRewardForm } from '@/lib/minorRewards';
+import {
+  MINOR_REWARD_REQUIRED_TEXT,
+  isMinorRewardError,
+  minorRewardStatus,
+  minorRewardTemplate,
+  missingRequiredMinorReward,
+  validateMinorRewardForm,
+} from '@/lib/minorRewards';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -274,7 +281,10 @@ export default function LevelEditor({ mode = 'edit', levelNumber }) {
     });
     const failingIds = Object.keys(clientErrors);
     const rewardProblem = validateRewardForm(form.rewardForm);
-    const minorProblem = validateMinorRewardForm(form.minorForm);
+    // Premio para menores obligatorio si el nivel queda activo (como el backend).
+    const minorProblem =
+      validateMinorRewardForm(form.minorForm) ||
+      (missingRequiredMinorReward(form.minorForm, form.status) ? MINOR_REWARD_REQUIRED_TEXT : '');
     setTitleError(nextTitleError);
     setRewardError(rewardProblem);
     setMinorError(minorProblem);
@@ -518,7 +528,7 @@ export default function LevelEditor({ mode = 'edit', levelNumber }) {
                 ? `Menores de 18: ${minorForm.title.trim()}`
                 : minorStatus === 'standard'
                   ? 'Menores de 18: reciben el premio normal'
-                  : <span className="nv-chip-warn">Sin premio para menores</span>}
+                  : <span className={active ? 'nv-chip-error' : 'nv-chip-warn'}>{active ? 'Falta el premio para menores' : 'Sin premio para menores'}</span>}
             </span>
           </span>
           <span className="nv-collapse-icon" aria-hidden="true">{minorOpen ? '−' : '+'}</span>

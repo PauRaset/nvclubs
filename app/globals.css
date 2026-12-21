@@ -1447,6 +1447,9 @@ body:has(.nv-info[open]) .nv-env-badge { display: none; }
 .nv-level-menu { display: flex; align-items: center; gap: 8px; }
 .nv-level-draft { grid-column: 2 / -1; margin-top: 10px; }
 .nv-chip-warn { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: var(--nv-r-pill); background: var(--nv-warning-soft); border: 1px solid rgba(251, 191, 36, 0.28); color: var(--nv-warning); font-size: var(--nv-fs-xs); font-weight: 700; white-space: nowrap; }
+.nv-chip-error { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: var(--nv-r-pill); background: var(--nv-danger-soft); border: 1px solid rgba(248, 113, 113, 0.45); color: var(--nv-danger); font-size: var(--nv-fs-xs); font-weight: 700; white-space: nowrap; }
+/* Nivel activo al que le falta el premio para menores (o con error del backend) */
+.nv-level.is-error { box-shadow: inset 3px 0 0 var(--nv-danger); background: rgba(248, 113, 113, 0.06); }
 .nv-minor { display: grid; gap: 12px; }
 .nv-minor.is-draft { padding: 14px; border-radius: 12px; border: 1px dashed var(--nv-cyan-border); background: var(--nv-cyan-soft); }
 .nv-minor.is-draft.is-error { border: 1px solid rgba(248, 113, 113, 0.55); background: var(--nv-danger-soft); }
