@@ -22,6 +22,8 @@ import {
   formatAiConfidence,
   isAiBlocked,
   isAiApproved,
+  isFileDeleted,
+  FILE_DELETED_APPROVE_MESSAGE,
   needsClubReview,
   photoStatusLabel,
   sortPhotosForReview,
@@ -30,7 +32,7 @@ import {
   REJECT_APPROVED_NOTE,
 } from '@/lib/photoAi';
 import { getPhotoMissionTitle, getPhotoMissionDescription, missionProgressLabel, photoDecisionBody } from '@/lib/photoMission';
-import { AiVerdict, BlockedPhotoPlaceholder } from '@/components/PhotoAiReview';
+import { AiVerdict, BlockedPhotoPlaceholder, DeletedPhotoPlaceholder } from '@/components/PhotoAiReview';
 import { Button, Card, EmptyState, ErrorState, Segmented, Skeleton, Tabs } from '@/components/ui';
 
 const STATUSES = ['pending', 'approved', 'rejected'];
@@ -66,6 +68,15 @@ function useIsMobile() {
   return mobile;
 }
 
+/** Imagen de la foto o, si ya no existe, su hueco: bloqueada por la IA o «Imagen eliminada». */
+function PhotoMedia({ photo, alt, style }) {
+  if (isAiBlocked(photo)) return <BlockedPhotoPlaceholder style={style} />;
+  if (isFileDeleted(photo)) return <DeletedPhotoPlaceholder style={style} />;
+  return <AuthedPhoto key={photo.photoId} photo={photo} alt={alt} />;
+}
+
+const DELETED_NOTE = 'Imagen eliminada: ya no se puede aprobar.';
+
 /** Icono ⓘ que despliega cómo decide la IA (sustituye al párrafo largo). */
 export function AiInfo() {
   return (
@@ -92,6 +103,9 @@ function MissionInfo({ photo, full }) {
 
 function DecisionButtons({ photo, busy, onApprove, onReject, size }) {
   if (isAiBlocked(photo)) return <p className="nv-small nv-muted" style={{ margin: 0 }}>Bloqueada por la IA: no hay nada que decidir.</p>;
+  // Imagen ya borrada: sin «Aprobar» (el backend respondería 409 photo_file_deleted)
+  // y ya está rechazada, así que no queda nada que decidir.
+  if (isFileDeleted(photo)) return <p className="nv-small nv-muted" style={{ margin: 0 }}>{DELETED_NOTE}</p>;
   const approved = photo.status === 'approved';
   const rejected = photo.status === 'rejected';
   return (
@@ -135,15 +149,12 @@ function PhotoViewer({ photo, busy, note, setNote, showEvent, onClose, onApprove
   }, [onClose]);
 
   const blocked = isAiBlocked(photo);
+  const deleted = isFileDeleted(photo);
   return (
     <div className="nv-viewer-overlay" onClick={onClose}>
       <div className="nv-viewer" role="dialog" aria-modal="true" aria-labelledby="nv-viewer-title" onClick={(e) => e.stopPropagation()}>
         <div className="nv-viewer-media">
-          {blocked ? (
-            <BlockedPhotoPlaceholder style={{ minHeight: 280, width: '100%' }} />
-          ) : (
-            <AuthedPhoto photo={photo} alt={`Foto de ${who(photo)}`} />
-          )}
+          <PhotoMedia photo={photo} alt={`Foto de ${who(photo)}`} style={{ minHeight: 280, width: '100%' }} />
           <button ref={closeRef} type="button" className="nv-icon-btn nv-viewer-close" onClick={onClose} aria-label="Cerrar visor">
             <span aria-hidden="true">✕</span>
           </button>
@@ -158,12 +169,12 @@ function PhotoViewer({ photo, busy, note, setNote, showEvent, onClose, onApprove
           </div>
           <MissionInfo photo={photo} full />
           <AiVerdict photo={photo} size="lg" />
-          {photo.validationResult === 'ai_not_matched' && (
+          {photo.validationResult === 'ai_not_matched' && !deleted && (
             <p className="nv-small nv-muted" style={{ margin: 0 }}>
               La IA la rechazó por no cumplir la misión. Si crees que se ha equivocado, puedes aprobarla.
             </p>
           )}
-          {!blocked && (
+          {!blocked && !deleted && (
             <div className="nv-field">
               <label className="nv-label" htmlFor="nv-viewer-note">Nota (opcional)</label>
               <textarea id="nv-viewer-note" className="nv-input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -197,7 +208,7 @@ function OneByOne({ photos, index, setIndex, busy, showEvent, onOpen, onApprove,
         </div>
       </div>
       <button type="button" className="nv-one-media" onClick={() => onOpen(photo)} aria-label={`Ver en grande la foto de ${who(photo)}`}>
-        {blocked ? <BlockedPhotoPlaceholder style={{ height: '100%' }} /> : <AuthedPhoto key={photo.photoId} photo={photo} alt="" />}
+        <PhotoMedia photo={photo} alt="" style={{ height: '100%' }} />
       </button>
       <div className="nv-one-info">
         <div className="nv-photo-user">{who(photo)}{showEvent && photo.eventTitle ? <span className="nv-muted"> · {photo.eventTitle}</span> : null}</div>
@@ -206,6 +217,8 @@ function OneByOne({ photos, index, setIndex, busy, showEvent, onOpen, onApprove,
       </div>
       {blocked ? (
         <p className="nv-small nv-muted" style={{ margin: 0 }}>Bloqueada por la IA: no hay nada que decidir.</p>
+      ) : isFileDeleted(photo) ? (
+        <p className="nv-small nv-muted" style={{ margin: 0 }}>{DELETED_NOTE}</p>
       ) : (
         <div className="nv-one-actions">
           <button type="button" className="nv-one-btn is-reject" disabled={rejected || busy} onClick={() => onReject(photo)} aria-label={`Rechazar la foto de ${who(photo)}`}>
@@ -310,11 +323,21 @@ export default function EventPhotosModeration({ id, events, title = 'Validación
       });
       const fallback = { status: action === 'approve' ? 'approved' : 'rejected' };
       // La respuesta no trae reviewSource: la decisión la ha tomado el club.
-      movePhoto(photo.photoId, { ...fallback, ...(res?.photo || {}), reviewSource: 'club' });
+      const updated = { ...fallback, ...(res?.photo || {}), reviewSource: 'club' };
+      // Rechazar borra la imagen en el acto: /reject no trae fileDeleted, pero sí rawUrl ''.
+      if (action === 'reject' && res?.photo && res.photo.fileDeleted === undefined && res.photo.rawUrl === '') updated.fileDeleted = true;
+      movePhoto(photo.photoId, updated);
       if (wasPending(photo)) adjustPendingPhotos(-1);
       if (isViewer) setSelected(null);
       toast.success(action === 'approve' ? 'Foto aprobada.' : 'Foto rechazada.');
     } catch (e) {
+      // La imagen se borró al rechazarla (p. ej. entre la carga y el clic): mensaje claro y la
+      // foto pasa a «Imagen eliminada» sin «Aprobar».
+      if (action === 'approve' && e?.status === 409 && e?.data?.error === 'photo_file_deleted') {
+        movePhoto(photo.photoId, { status: 'rejected', fileDeleted: true });
+        toast.error(FILE_DELETED_APPROVE_MESSAGE);
+        return;
+      }
       toast.error(e?.message || (action === 'approve' ? 'No se ha podido aprobar.' : 'No se ha podido rechazar.'));
     } finally {
       setBusyId('');
@@ -446,7 +469,7 @@ export default function EventPhotosModeration({ id, events, title = 'Validación
             {visible.map((p) => (
               <li key={`${p.eventId}:${p.photoId}`} className="nv-photo">
                 <button type="button" className="nv-photo-open" onClick={() => openViewer(p)} aria-label={`Ver en grande la foto de ${who(p)}`}>
-                  {isAiBlocked(p) ? <BlockedPhotoPlaceholder style={{ height: '100%' }} /> : <AuthedPhoto photo={p} alt="" />}
+                  <PhotoMedia photo={p} alt="" style={{ height: '100%' }} />
                 </button>
                 <div className="nv-photo-body">
                   <div className="nv-photo-user">{who(p)}</div>

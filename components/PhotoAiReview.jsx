@@ -27,12 +27,12 @@ export function AiVerdict({ photo, size = 'sm' }) {
   );
 }
 
-// Sustituye a la imagen de una foto bloqueada por moderación (el archivo se ha borrado).
-export function BlockedPhotoPlaceholder({ style }) {
+// Hueco de una foto sin imagen (el archivo ya no existe).
+function MissingPhotoPlaceholder({ label, style }) {
   return (
     <div
       role="img"
-      aria-label="Contenido no permitido. La imagen se ha eliminado automáticamente."
+      aria-label={label}
       style={{
         width: '100%',
         height: '100%',
@@ -54,9 +54,19 @@ export function BlockedPhotoPlaceholder({ style }) {
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" />
         <path d="M5.6 5.6 18.4 18.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       </svg>
-      <div>Contenido no permitido. La imagen se ha eliminado automáticamente.</div>
+      <div>{label}</div>
     </div>
   );
+}
+
+// Sustituye a la imagen de una foto bloqueada por moderación (el archivo se ha borrado).
+export function BlockedPhotoPlaceholder({ style }) {
+  return <MissingPhotoPlaceholder style={style} label="Contenido no permitido. La imagen se ha eliminado automáticamente." />;
+}
+
+// Foto rechazada cuyo archivo ya se ha borrado (fileDeleted): solo queda su estado y motivo.
+export function DeletedPhotoPlaceholder({ style }) {
+  return <MissingPhotoPlaceholder style={style} label="Imagen eliminada" />;
 }
 
 // Aviso discreto para la cabecera de las pantallas de moderación.
