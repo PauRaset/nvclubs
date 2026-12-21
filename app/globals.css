@@ -1313,6 +1313,7 @@ body:has(.nvs-result-wrap) .nv-env-badge { display: none; }
 .nv-info > summary::-webkit-details-marker { display: none; }
 .nv-info > summary:hover, .nv-info[open] > summary { color: var(--nv-text); border-color: var(--nv-cyan); }
 .nv-info > summary:focus-visible { outline: 2px solid var(--nv-cyan); outline-offset: 2px; }
+.nv-info-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .nv-info-pop {
   position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: min(340px, calc(100vw - 48px));
   padding: 12px 14px; border-radius: 12px; border: 1px solid var(--nv-border); background: var(--nv-surface-2);

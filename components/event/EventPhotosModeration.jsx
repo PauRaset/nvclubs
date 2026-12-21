@@ -17,9 +17,11 @@ import { API_BASE } from '@/lib/apiBase';
 import { apiJson } from '@/components/event/apiJson';
 import AuthedPhoto from '@/components/event/AuthedPhoto';
 import {
-  AI_STATUS,
+  aiRejectedExplanation,
+  aiStatusLabel,
   getAiStatus,
-  formatAiConfidence,
+  formatAiPercent,
+  isMissionPhoto,
   isAiBlocked,
   isAiApproved,
   isFileDeleted,
@@ -28,7 +30,7 @@ import {
   photoStatusLabel,
   sortPhotosForReview,
   countAiApprovedSince,
-  AI_REVIEW_NOTICE,
+  AI_REVIEW_POINTS,
   REJECT_APPROVED_NOTE,
 } from '@/lib/photoAi';
 import { getPhotoMissionTitle, getPhotoMissionDescription, missionProgressLabel, photoDecisionBody } from '@/lib/photoMission';
@@ -42,11 +44,14 @@ const TAB_LABEL = { pending: 'Pendientes', approved: 'Aprobadas', rejected: 'Rec
 const EMPTY = { pending: [], approved: [], rejected: [] };
 const MOBILE_QUERY = '(max-width: 899px)';
 
-/** Veredicto de la IA en una línea (el texto completo, en el title y en el visor). */
+/**
+ * Veredicto de la IA en una línea (el texto completo, en el title y en el visor):
+ * «IA: no encaja · 87 % · motivo» (normal) o «IA: no cumple la misión · 87 % · motivo».
+ */
 function aiLine(photo) {
   const status = getAiStatus(photo);
-  const parts = [AI_STATUS[status].label];
-  const conf = status === 'not_run' ? '' : formatAiConfidence(photo?.aiConfidence);
+  const parts = [aiStatusLabel(photo)];
+  const conf = status === 'not_run' ? '' : formatAiPercent(photo?.aiConfidence);
   if (conf) parts.push(conf);
   const reason = String(photo?.aiReason || '').trim();
   if (reason) parts.push(reason);
@@ -84,12 +89,18 @@ export function AiInfo() {
       <summary aria-label="Cómo revisa las fotos la IA" title="Cómo revisa las fotos la IA">
         <span aria-hidden="true">i</span>
       </summary>
-      <div className="nv-info-pop" role="note">{AI_REVIEW_NOTICE}</div>
+      <div className="nv-info-pop" role="note">
+        <ul className="nv-info-list">
+          {AI_REVIEW_POINTS.map((t) => <li key={t}>{t}</li>)}
+        </ul>
+      </div>
     </details>
   );
 }
 
+// Fotos normales (sin misión): sin bloque «Misión».
 function MissionInfo({ photo, full }) {
+  if (!isMissionPhoto(photo)) return null;
   const progress = missionProgressLabel(photo);
   return (
     <div className="nv-photo-mission">
@@ -169,10 +180,8 @@ function PhotoViewer({ photo, busy, note, setNote, showEvent, onClose, onApprove
           </div>
           <MissionInfo photo={photo} full />
           <AiVerdict photo={photo} size="lg" />
-          {photo.validationResult === 'ai_not_matched' && !deleted && (
-            <p className="nv-small nv-muted" style={{ margin: 0 }}>
-              La IA la rechazó por no cumplir la misión. Si crees que se ha equivocado, puedes aprobarla.
-            </p>
+          {aiRejectedExplanation(photo) && !deleted && (
+            <p className="nv-small nv-muted" style={{ margin: 0 }}>{aiRejectedExplanation(photo)}</p>
           )}
           {!blocked && !deleted && (
             <div className="nv-field">

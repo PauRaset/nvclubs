@@ -1,6 +1,6 @@
 // components/PhotoAiReview.jsx
 // Piezas de la moderación de fotos con IA (ver lib/photoAi.js).
-import { AI_STATUS, getAiStatus, formatAiConfidence } from '@/lib/photoAi';
+import { AI_STATUS, aiStatusLabel, getAiStatus, formatAiConfidence } from '@/lib/photoAi';
 
 // Etiqueta de la IA + motivo + confianza.
 export function AiVerdict({ photo, size = 'sm' }) {
@@ -13,7 +13,7 @@ export function AiVerdict({ photo, size = 'sm' }) {
   return (
     <div style={{ display: 'grid', gap: 4, minWidth: 0 }}>
       <span className={`nv-badge ${meta.badge}`} style={{ width: 'fit-content', fontSize }}>
-        {meta.label}
+        {aiStatusLabel(photo)}
       </span>
       {reason && (
         <div style={{ color: 'var(--nv-text-soft)', fontSize, lineHeight: 1.45, overflowWrap: 'anywhere' }}>
