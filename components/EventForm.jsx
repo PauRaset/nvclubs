@@ -25,6 +25,7 @@ import useUnsavedChangesGuard from '@/lib/useUnsavedChangesGuard';
 import { parsePriceInput, formatEUR } from '@/lib/price';
 import { localToISO } from '@/lib/datetimeLocal';
 import { cropCoverImage } from '@/lib/coverImage';
+import { geocodeNotice, stashGeocodeNotice, takeGeocodeNotice, STREET_HINT } from '@/lib/geocodeNotice';
 import { buildEventPayload, initialEventForm, mergedCategories } from '@/lib/eventPayload';
 import {
   sanitizeCapacityInput,
@@ -107,6 +108,8 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
   // Estado
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  // Aviso del mapa tras guardar (geocode: "not_found" o precisión «city»).
+  const [geoNotice, setGeoNotice] = useState(null);
 
   const dirty = useMemo(
     () => !!imageFile || JSON.stringify(form) !== JSON.stringify(baseline),
@@ -119,6 +122,19 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
     const p = initial?.imageUrl || initial?.image || null;
     if (p && typeof p === 'string') setPreview(p);
   }, [initial]);
+
+  // Aviso del mapa que dejó la creación del evento (se enseña una vez, aquí).
+  useEffect(() => {
+    if (mode === 'create') return;
+    const n = takeGeocodeNotice(initial?._id || initial?.id);
+    if (n) setGeoNotice(n);
+  }, [initial, mode]);
+
+  // Al tocar la dirección, el aviso de la dirección guardada ya no vale.
+  const onAddressInput = (field) => (e) => {
+    setGeoNotice(null);
+    set(field)(e.target.value);
+  };
 
   // Cargar galería en modo edición
   useEffect(() => {
@@ -185,6 +201,18 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
     if (!res.ok) return fail(describeEventSaveError(res));
 
     const saved = res.data;
+
+    // Mapa: al editar, el aviso sale junto a la dirección; al crear, el portal pasa
+    // a la ficha, así que se avisa también con un mensaje y se deja para Datos.
+    const notice = geocodeNotice(saved);
+    if (mode === 'create') {
+      if (notice) {
+        stashGeocodeNotice(saved?._id || saved?.id, notice);
+        toast(notice.text, notice.tone, { duration: notice.tone === 'warn' ? 12000 : 6000 });
+      }
+    } else {
+      setGeoNotice(notice);
+    }
 
     // Al editar se queda en la página: el formulario pasa a ser el evento guardado
     // (tandas con su tierId, categorías ya unidas…), como si se acabara de abrir.
@@ -307,10 +335,19 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
                 <Input label="Fin" type="datetime-local" value={form.endAt} onChange={onInput('endAt')} required />
               </div>
               <div className="nv-form-row nv-form-row-address">
-                <Input label="Calle" value={form.street} onChange={onInput('street')} placeholder="Calle, número, piso..." />
-                <Input label="Ciudad" value={form.city} onChange={onInput('city')} />
-                <Input label="Código postal" value={form.postalCode} onChange={onInput('postalCode')} inputMode="numeric" />
+                <Input label="Calle" value={form.street} onChange={onAddressInput('street')} placeholder="Passeig Marítim 8" hint={STREET_HINT} />
+                <Input label="Ciudad" value={form.city} onChange={onAddressInput('city')} />
+                <Input label="Código postal" value={form.postalCode} onChange={onAddressInput('postalCode')} inputMode="numeric" />
               </div>
+              {geoNotice && (
+                <div
+                  role={geoNotice.tone === 'warn' ? 'alert' : 'status'}
+                  className={`nv-geo-notice ${geoNotice.tone === 'warn' ? 'is-warn' : 'is-info'}`}
+                >
+                  <span className="nv-geo-notice-icon" aria-hidden="true">{geoNotice.tone === 'warn' ? '!' : 'i'}</span>
+                  <span>{geoNotice.text}</span>
+                </div>
+              )}
             </div>
           </Card>
 
