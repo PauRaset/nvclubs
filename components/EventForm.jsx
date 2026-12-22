@@ -24,47 +24,13 @@ import { Button, Card, Input, RadioCards, SaveBar, Segmented, Textarea } from '@
 import useUnsavedChangesGuard from '@/lib/useUnsavedChangesGuard';
 import { parsePriceInput, formatEUR } from '@/lib/price';
 import { localToISO } from '@/lib/datetimeLocal';
+import { cropCoverImage } from '@/lib/coverImage';
 import { buildEventPayload, initialEventForm, mergedCategories } from '@/lib/eventPayload';
 import {
   sanitizeCapacityInput,
   describeEventSaveError,
   EVENT_MIN_AGE_OPTIONS,
 } from '@/lib/eventAccess';
-
-/* --- Recorte simple: centra y reescala a 800x450 --- */
-async function cropTo800x450(file) {
-  const img = document.createElement('img');
-  img.src = URL.createObjectURL(file);
-  await new Promise(r => { img.onload = r; img.onerror = r; });
-  const canvas = document.createElement('canvas');
-  const targetW = 800, targetH = 450;
-  canvas.width = targetW; canvas.height = targetH;
-  const ctx = canvas.getContext('2d');
-
-  const { naturalWidth:w, naturalHeight:h } = img;
-  const targetRatio = 16/9;
-  const srcRatio = w / h;
-  let sw, sh, sx, sy;
-  if (srcRatio > targetRatio) {
-    sh = h;
-    sw = Math.round(h * targetRatio);
-    sx = Math.floor((w - sw) / 2);
-    sy = 0;
-  } else {
-    sw = w;
-    sh = Math.round(w / targetRatio);
-    sx = 0;
-    sy = Math.floor((h - sh) / 2);
-  }
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
-
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => {
-      const cropped = new File([blob], `event-hero-800x450.webp`, { type: 'image/webp' });
-      resolve(cropped);
-    }, 'image/webp', 0.9);
-  });
-}
 
 /* Extrae un id de propietario desde createdBy (string u objeto) */
 function ownerIdFrom(createdBy) {
@@ -237,7 +203,7 @@ export default function EventForm({ initial = null, onSaved, mode = 'create' }) 
       const targetId = saved?._id || saved?.id || initial?._id || initial?.id;
       try {
         if (targetId) {
-          const cropped = await cropTo800x450(imageFile);
+          const cropped = await cropCoverImage(imageFile);
           const up = await uploadEventImage(targetId, cropped);
           imageOk = up.ok;
         }
